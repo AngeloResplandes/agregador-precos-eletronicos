@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 410" width="900" height="410" font-family="Arial, sans-serif" font-size="12">
+  <defs>
+    <marker id="seta" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10" fill="none" stroke="#52514e"/>
+    </marker>
+  </defs>
+  <rect width="900" height="410" fill="#ffffff"/>
+  <rect x="140" y="10" width="650" height="390" rx="8" fill="#fcfcfb" stroke="#52514e"/>
+  <text x="465" y="32" text-anchor="middle" font-weight="bold" font-size="14">Sistema Agregador de Preços de Eletrônicos (Trabalho 2)</text>
+
+  <!-- casos de uso principais -->
+  <g fill="#eef4fc" stroke="#2a78d6">
+    <ellipse cx="290" cy="70" rx="115" ry="20"/>
+    <ellipse cx="290" cy="118" rx="115" ry="20"/>
+    <ellipse cx="290" cy="166" rx="115" ry="20"/>
+    <ellipse cx="290" cy="214" rx="115" ry="20"/>
+    <ellipse cx="290" cy="262" rx="115" ry="20"/>
+    <ellipse cx="290" cy="310" rx="115" ry="20"/>
+    <ellipse cx="290" cy="358" rx="115" ry="20"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="290" y="74">UC01 Pesquisar produto</text>
+    <text x="290" y="122" font-size="11">UC02 Comparar sequencial × concorrente</text>
+    <text x="290" y="170">UC03 Simular falha em uma loja</text>
+    <text x="290" y="218">UC04 Derrubar e subir um serviço</text>
+    <text x="290" y="266">UC05 Acompanhar registro e circuitos</text>
+    <text x="290" y="314">UC06 Executar teste de carga</text>
+    <text x="290" y="362">UC07 Executar os experimentos</text>
+  </g>
+
+  <!-- casos de uso incluídos e extensão -->
+  <g fill="#fdf0ea" stroke="#eb6834">
+    <ellipse cx="600" cy="70" rx="115" ry="20"/>
+    <ellipse cx="600" cy="166" rx="115" ry="24"/>
+    <ellipse cx="560" cy="262" rx="90" ry="20"/>
+    <ellipse cx="680" cy="358" rx="95" ry="20"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="600" y="74">Montar resultado parcial</text>
+    <text x="600" y="162">Consultar lojas</text>
+    <text x="600" y="177">(timeout + retry)</text>
+    <text x="560" y="266">Aplicar circuit breaker</text>
+    <text x="680" y="362">Registrar eventos e tempos</text>
+  </g>
+
+  <!-- «include» e «extend» -->
+  <g stroke="#52514e" stroke-dasharray="5 4" fill="none" marker-end="url(#seta)">
+    <line x1="400" y1="78" x2="488" y2="156"/>
+    <line x1="405" y1="120" x2="485" y2="162"/>
+    <line x1="405" y1="308" x2="488" y2="174"/>
+    <line x1="400" y1="352" x2="492" y2="180"/>
+    <line x1="565" y1="190" x2="560" y2="242"/>
+    <line x1="640" y1="189" x2="675" y2="338"/>
+    <line x1="485" y1="70" x2="405" y2="70"/>
+  </g>
+  <g fill="#52514e" font-size="11" text-anchor="middle">
+    <text x="455" y="104">«include»</text>
+    <text x="480" y="300">«include»</text>
+    <text x="525" y="222">«include»</text>
+    <text x="690" y="260">«include»</text>
+    <text x="445" y="64">«extend»</text>
+  </g>
+
+  <!-- atores -->
+  <g stroke="#0b0b0b" fill="none" stroke-width="1.5">
+    <circle cx="70" cy="80" r="9"/><line x1="70" y1="89" x2="70" y2="115"/><line x1="58" y1="98" x2="82" y2="98"/>
+    <line x1="70" y1="115" x2="60" y2="132"/><line x1="70" y1="115" x2="80" y2="132"/>
+    <circle cx="70" cy="260" r="9"/><line x1="70" y1="269" x2="70" y2="295"/><line x1="58" y1="278" x2="82" y2="278"/>
+    <line x1="70" y1="295" x2="60" y2="312"/><line x1="70" y1="295" x2="80" y2="312"/>
+    <circle cx="850" cy="150" r="9"/><line x1="850" y1="159" x2="850" y2="185"/><line x1="838" y1="168" x2="862" y2="168"/>
+    <line x1="850" y1="185" x2="840" y2="202"/><line x1="850" y1="185" x2="860" y2="202"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="70" y="150">Usuário</text>
+    <text x="70" y="164">comprador</text>
+    <text x="70" y="330">Avaliador /</text>
+    <text x="70" y="344">grupo</text>
+    <text x="850" y="220">Serviço de loja</text>
+    <text x="850" y="234" font-size="11" fill="#52514e">«ator secundário»</text>
+    <text x="850" y="247" font-size="11" fill="#52514e">(4 lojas)</text>
+  </g>
+
+  <!-- associações -->
+  <g stroke="#0b0b0b" stroke-width="1">
+    <line x1="84" y1="100" x2="175" y2="70"/>
+    <line x1="84" y1="104" x2="175" y2="118"/>
+    <line x1="84" y1="282" x2="175" y2="166"/>
+    <line x1="84" y1="284" x2="175" y2="214"/>
+    <line x1="84" y1="286" x2="175" y2="262"/>
+    <line x1="84" y1="288" x2="175" y2="310"/>
+    <line x1="84" y1="290" x2="175" y2="358"/>
+    <line x1="836" y1="172" x2="715" y2="166"/>
+  </g>
+</svg>

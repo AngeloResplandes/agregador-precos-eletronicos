@@ -1,0 +1,39 @@
+sequenceDiagram
+    autonumber
+    actor U as Usuário
+    participant F as Frontend (navegador)
+    participant B as Backend (:8080)
+    participant K as KabumSim (:9001)
+    participant P as PichauSim (:9002)
+    participant T as TerabyteSim (:9003)
+    participant M as MagaluTechSim (:9004)
+
+    U->>F: pesquisa "rtx 4060" (concorrente, preço total)
+    F->>+B: POST /api/consultar {"produto":"rtx 4060","modo":"concorrente","criterio":"preco"}
+    Note over B: valida a pesquisa, gera o id_pesquisa<br/>e inicia o cronômetro (perf_counter)
+
+    par Thread 1
+        B->>+K: GET /api/produtos?nome=rtx+4060
+        K-->>-B: 200 {"fonte":"KabumSim","preco_total":1899.9,"status":"sucesso",...}
+    and Thread 2
+        B->>+P: GET /api/produtos?nome=rtx+4060
+        P-->>-B: 200 {"fonte":"PichauSim","preco_total":1864.0,"status":"sucesso",...}
+    and Thread 3
+        B->>+T: GET /api/produtos?nome=rtx+4060
+        T-->>-B: 200 {"fonte":"TerabyteSim","preco_total":1887.9,"status":"sucesso",...}
+    and Thread 4 (loja com falha)
+        Note over B,M: circuito fechado: a chamada é permitida
+        B->>+M: GET /api/produtos?nome=rtx+4060 (tentativa 1)
+        M-->>-B: 503 {"status":"indisponivel"}
+        Note over B: falha transitória: espera 100 ms
+        B->>+M: tentativa 2
+        M-->>-B: 503
+        Note over B: espera 200 ms
+        B->>+M: tentativa 3
+        M-->>-B: 503
+        Note over B: 3 linhas em log_eventos.csv<br/>e uma falha no circuit breaker da loja
+    end
+
+    Note over B: consolida 3 ofertas e ordena por preço total<br/>resultado_parcial = true · 1 linha em log_pesquisas.csv
+    B-->>-F: 200 {"status":"sucesso","resultado_parcial":true,"lojas_indisponiveis":["MagaluTechSim"],...}
+    F-->>U: 3 ofertas + alerta "Resultado parcial: 3/4 lojas responderam"

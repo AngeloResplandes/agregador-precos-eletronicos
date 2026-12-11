@@ -1,0 +1,18 @@
+stateDiagram-v2
+    direction LR
+    state "Fechado" as Fechado
+    state "Aberto" as Aberto
+    state "Meio-aberto" as MeioAberto
+
+    [*] --> Fechado
+    Fechado --> Fechado: sucesso zera as falhas / falha abaixo do limite
+    Fechado --> Aberto: 3ª falha seguida (timeout, erro_comunicacao, indisponivel)
+    Aberto --> Aberto: pesquisa nos 10 s: loja não é chamada (circuito_aberto)
+    Aberto --> MeioAberto: 10 s se passaram
+    MeioAberto --> Fechado: a sonda respondeu (sucesso ou não encontrado)
+    MeioAberto --> Aberto: a sonda falhou (reinicia os 10 s)
+
+    note right of MeioAberto
+        Só uma pesquisa por vez (a sonda) chama a loja;
+        as outras seguem como circuito_aberto.
+    end note
