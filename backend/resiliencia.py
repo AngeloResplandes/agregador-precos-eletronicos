@@ -6,10 +6,14 @@ Módulo: resiliencia.py (Circuit breaker e política de retry)
 Circuit breaker (um por loja):
     FECHADO --(limite de falhas seguidas)--> ABERTO --(tempo aberto)--> MEIO_ABERTO
     MEIO_ABERTO --(sonda ok)--> FECHADO        MEIO_ABERTO --(sonda falhou)--> ABERTO
+Ficha: cada permissão do disjuntor vale só na época (contagem de mudanças de estado) em que foi emitida.
+Como várias pesquisas usam a mesma loja ao mesmo tempo, o resultado de uma chamada antiga (liberada em
+outro estado) não pode decidir o estado atual: com ficha de outra época, o resultado é ignorado.
 Retry: repete só falhas transitórias, com backoff exponencial e número limitado de tentativas.
 """
 import threading
 import time
+from dataclasses import dataclass
 
 from config import CB_LIMITE_FALHAS, CB_TEMPO_ABERTO_S, RETRY_FATOR, RETRY_INTERVALO_S, RETRY_TENTATIVAS
 
@@ -18,8 +22,17 @@ ABERTO = "aberto"
 MEIO_ABERTO = "meio_aberto"
 
 
+@dataclass(frozen=True)
+class Ficha:
+    """Permissão para chamar a loja, válida só na época em que foi emitida."""
+    epoca: int
+
+
 class CircuitBreaker:
-    """Disjuntor de UMA loja. Thread-safe (várias pesquisas usam a mesma loja ao mesmo tempo)."""
+    """Disjuntor de UMA loja. Thread-safe (várias pesquisas usam a mesma loja ao mesmo tempo).
+
+    Cada `permitir()` devolve uma Ficha; o resultado da chamada deve voltar com ela, para que
+    resultados atrasados (de outra época) não decidam o estado do circuito."""
 
     def __init__(self, nome: str, limite_falhas: int = CB_LIMITE_FALHAS, tempo_aberto_s: float = CB_TEMPO_ABERTO_S,
                  relogio=time.monotonic, ao_mudar=None):
@@ -37,6 +50,7 @@ class CircuitBreaker:
         self._falhas = 0
         self._aberto_desde = None
         self._sonda_em_curso = False
+        self._epoca = 0
 
     # ------------------------------------------------------------------ internos (com o lock)
     def _mudar(self, novo: str, motivo: str) -> None:
@@ -44,6 +58,7 @@ class CircuitBreaker:
         if anterior == novo:
             return
         self._estado = novo
+        self._epoca += 1
         if self._ao_mudar:
             self._ao_mudar(self.nome, anterior, novo, motivo)
 
@@ -57,26 +72,35 @@ class CircuitBreaker:
         with self._lock:
             return MEIO_ABERTO if self._expirou() else self._estado
 
-    def permitir(self) -> bool:
-        """Pode chamar a loja agora? No meio-aberto, só uma chamada (a sonda) por vez."""
+    def permitir(self):
+        """Devolve uma Ficha se pode chamar a loja agora, ou None se não pode.
+
+        No meio-aberto só uma chamada (a sonda) recebe ficha por vez."""
         with self._lock:
             if self._expirou():
                 self._mudar(MEIO_ABERTO, f"{self.tempo_aberto_s:g} s aberto: liberando uma sonda")
             if self._estado == FECHADO:
-                return True
+                return Ficha(self._epoca)
             if self._estado == MEIO_ABERTO and not self._sonda_em_curso:
                 self._sonda_em_curso = True
-                return True
-            return False
+                return Ficha(self._epoca)
+            return None
 
-    def registrar_sucesso(self) -> None:
+    def registrar_sucesso(self, ficha: Ficha) -> bool:
+        """Registra o sucesso da chamada liberada por `ficha`. False se a ficha é de outra época (ignorado)."""
         with self._lock:
+            if ficha.epoca != self._epoca:
+                return False
             self._falhas = 0
             self._sonda_em_curso = False
             self._mudar(FECHADO, "a loja respondeu")
+            return True
 
-    def registrar_falha(self) -> None:
+    def registrar_falha(self, ficha: Ficha) -> bool:
+        """Registra a falha da chamada liberada por `ficha`. False se a ficha é de outra época (ignorado)."""
         with self._lock:
+            if ficha.epoca != self._epoca:
+                return False
             self._falhas += 1
             sonda = self._estado == MEIO_ABERTO
             self._sonda_em_curso = False
@@ -84,6 +108,7 @@ class CircuitBreaker:
                 self._aberto_desde = self._relogio()
                 motivo = "a sonda falhou" if sonda else f"{self._falhas} falhas consecutivas"
                 self._mudar(ABERTO, motivo)
+            return True
 
     def resumo(self) -> dict:
         with self._lock:

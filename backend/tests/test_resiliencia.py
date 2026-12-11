@@ -3,6 +3,7 @@
 """
 Módulo: test_resiliencia.py (Circuit breaker e política de retry)
 """
+import threading
 import unittest
 
 from apoio import Relogio
@@ -18,8 +19,9 @@ class TestCircuitBreaker(unittest.TestCase):
 
     def falhar(self, vezes: int) -> None:
         for _ in range(vezes):
-            self.assertTrue(self.cb.permitir())
-            self.cb.registrar_falha()
+            ficha = self.cb.permitir()
+            self.assertTrue(ficha)
+            self.cb.registrar_falha(ficha)
 
     def abrir_e_esperar(self) -> None:
         self.falhar(3)
@@ -38,7 +40,7 @@ class TestCircuitBreaker(unittest.TestCase):
 
     def test_sucesso_zera_as_falhas_consecutivas(self):
         self.falhar(2)
-        self.cb.registrar_sucesso()
+        self.cb.registrar_sucesso(self.cb.permitir())
         self.falhar(2)
         self.assertEqual(self.cb.estado, FECHADO)
         self.assertEqual(self.cb.resumo()["falhas_consecutivas"], 2)
@@ -59,17 +61,17 @@ class TestCircuitBreaker(unittest.TestCase):
 
     def test_sonda_com_sucesso_fecha(self):
         self.abrir_e_esperar()
-        self.cb.permitir()
-        self.cb.registrar_sucesso()
+        sonda = self.cb.permitir()
+        self.cb.registrar_sucesso(sonda)
         self.assertEqual(self.cb.estado, FECHADO)
         self.assertTrue(self.cb.permitir())
         self.assertEqual([m[2] for m in self.mudancas], [ABERTO, MEIO_ABERTO, FECHADO])
 
     def test_sonda_com_falha_reabre_e_reinicia_o_tempo(self):
         self.abrir_e_esperar()
-        self.cb.permitir()
+        sonda = self.cb.permitir()
         self.relogio.avancar(2)
-        self.cb.registrar_falha()
+        self.cb.registrar_falha(sonda)
         self.assertEqual(self.cb.estado, ABERTO)
         self.relogio.avancar(9.5)
         self.assertFalse(self.cb.permitir())
@@ -84,6 +86,49 @@ class TestCircuitBreaker(unittest.TestCase):
         self.relogio.avancar(6)
         self.assertEqual(self.cb.resumo()["estado"], MEIO_ABERTO)
         self.assertIsNone(self.cb.resumo()["reabre_em_s"])
+
+    def test_sucesso_atrasado_nao_fecha_o_circuito(self):
+        antiga = self.cb.permitir()  # chamada lenta, ainda em andamento
+        self.falhar(3)  # outras chamadas abrem o circuito
+        self.assertEqual(self.cb.estado, ABERTO)
+        self.assertFalse(self.cb.registrar_sucesso(antiga))
+        self.assertEqual(self.cb.estado, ABERTO)
+
+    def test_falha_atrasada_nao_decide_a_sonda(self):
+        antiga = self.cb.permitir()
+        self.abrir_e_esperar()
+        sonda = self.cb.permitir()
+        self.assertTrue(sonda)
+        self.assertFalse(self.cb.registrar_falha(antiga))
+        self.assertEqual(self.cb.estado, MEIO_ABERTO)
+        self.assertIsNone(self.cb.permitir())  # a sonda segue em curso
+        self.assertTrue(self.cb.registrar_sucesso(sonda))
+        self.assertEqual(self.cb.estado, FECHADO)
+
+    def test_falhas_atrasadas_nao_inflam_o_contador(self):
+        antigas = [self.cb.permitir() for _ in range(5)]
+        self.falhar(3)
+        self.assertEqual(self.cb.estado, ABERTO)
+        for ficha in antigas:
+            self.assertFalse(self.cb.registrar_falha(ficha))
+        self.assertEqual(self.cb.resumo()["falhas_consecutivas"], 3)
+
+    def test_uma_unica_sonda_entre_threads(self):
+        self.abrir_e_esperar()
+        barreira = threading.Barrier(20)
+        resultados = []
+
+        def chamar():
+            barreira.wait()
+            resultados.append(self.cb.permitir())
+
+        threads = [threading.Thread(target=chamar) for _ in range(20)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len([r for r in resultados if r]), 1)
+        self.assertEqual(len([r for r in resultados if r is None]), 19)
 
     def test_parametros_invalidos(self):
         with self.assertRaises(ValueError):
