@@ -47,7 +47,7 @@ def _decodificar(bruto: bytes, codigo: int) -> dict:
     # Em 4xx/5xx, o corpo não-JSON não é erro: quem decide é o código (ex.: 503 de um proxy com HTML).
     try:
         corpo = json.loads(bruto.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:  # ValueError cobre UnicodeDecodeError e JSONDecodeError
         if codigo >= 400:
             return {}
         raise RespostaInvalida(f"JSON inválido: {exc}") from None

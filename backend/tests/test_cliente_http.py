@@ -70,6 +70,20 @@ class TestClienteHTTP(unittest.TestCase):
                 requisitar_json("GET", self.falso(bruto) + "/x", timeout=2)
             self.assertFalse(ctx.exception.transitorio)
 
+    def test_json_aninhado_demais_e_resposta_invalida(self):
+        bruto = b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n" + b"[" * 100000 + b"]" * 100000
+        with self.assertRaises(RespostaInvalida) as ctx:
+            requisitar_json("GET", self.falso(bruto) + "/x", timeout=5)
+        self.assertFalse(ctx.exception.transitorio)
+
+    def test_recursion_error_ao_decodificar_segue_a_regra_do_codigo(self):
+        # Pythons mais antigos estouram a pilha em JSON muito aninhado; simulamos o RecursionError.
+        with mock.patch("cliente_http.json.loads", side_effect=RecursionError("aninhado")):
+            with self.assertRaises(RespostaInvalida):
+                requisitar_json("GET", self.falso(b"HTTP/1.0 200 OK\r\n\r\n{}") + "/x", timeout=2)
+            bruto = b"HTTP/1.0 503 Service Unavailable\r\n\r\n{}"
+            self.assertEqual(requisitar_json("GET", self.falso(bruto) + "/x", timeout=2), (503, {}))
+
     def test_saude_e_ping(self):
         self.assertTrue(ping(self.base))
         self.assertEqual(saude(self.base), (200, {"status": "sucesso"}))

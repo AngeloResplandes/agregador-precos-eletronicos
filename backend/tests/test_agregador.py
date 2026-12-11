@@ -144,6 +144,19 @@ class TestFalhas(unittest.TestCase):
         self.assertEqual((falha["status"], falha["tentativas"]), (protocolo.STATUS_ERRO_COMUNICACAO, 3))
         self.assertEqual(falso.conexoes, 3)
 
+    def test_defeito_inesperado_de_uma_loja_vira_falha_dela(self):
+        for modo in (SEQ, CONC):
+            with self.subTest(modo=modo):
+                agregador = criar_agregador(self.amb.lojas)
+                with mock.patch.object(agregador.clientes[3], "_tentar", side_effect=RuntimeError("defeito simulado")):
+                    r = agregador.executar_busca("ssd", modo=modo)
+                self.assertEqual(r["status"], protocolo.STATUS_SUCESSO)
+                self.assertEqual(r["total_ofertas"], 3)
+                self.assertTrue(r["resultado_parcial"])
+                falha = falha_de(r)
+                self.assertEqual(falha["status"], protocolo.STATUS_ERRO_COMUNICACAO)
+                self.assertIn("erro inesperado", falha["detalhe"])
+
     def test_loja_indisponivel_503(self):
         self.amb.simular(MAGALU, modo="indisponivel")
         r = criar_agregador(self.amb.lojas).executar_busca("ssd")

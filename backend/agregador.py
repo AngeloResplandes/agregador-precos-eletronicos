@@ -182,7 +182,15 @@ class Agregador:
         resultados = [None] * len(self.clientes)
 
         def tarefa(indice: int, cliente: ClienteLoja):  # cada thread grava só no seu índice: dispensa lock
-            resultados[indice] = cliente.chamar(operacao, caminho, id_pesquisa)
+            inicio = time.perf_counter()
+            try:
+                resultados[indice] = cliente.chamar(operacao, caminho, id_pesquisa)
+            except Exception as exc:  # defeito de uma loja vira falha dela, nunca da pesquisa inteira
+                self.log.exception("defeito inesperado ao consultar %s", cliente.nome)
+                resposta = cliente._falha(protocolo.STATUS_ERRO_COMUNICACAO, f"erro inesperado: {type(exc).__name__}")
+                resposta.update(tempo_loja_ms=protocolo.ms_desde(inicio), tentativas=0,
+                                estado_circuito=cliente.disjuntor.estado)
+                resultados[indice] = resposta
 
         if modo == protocolo.MODO_SEQUENCIAL:
             for i, cliente in enumerate(self.clientes):
