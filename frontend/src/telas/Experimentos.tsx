@@ -6,21 +6,28 @@ import { formatarCelula, formatarNumero, formatarTemposLojas } from '../formato'
 const LIMITE_LOG = 20
 
 const NOMES_TABELAS: Record<string, string> = {
-  'exp1_2_resumo.csv': 'Exp. 1–2 (resumo)',
-  'exp1_2_bruto.csv': 'Exp. 1–2 (30 repetições)',
-  'exp3a_latencia_uniforme.csv': 'Exp. 3a',
-  'exp3b_latencia_heterogenea.csv': 'Exp. 3b',
-  'exp4_multiplos_clientes.csv': 'Exp. 4',
-  'exp5_indisponibilidade.csv': 'Exp. 5',
+  'exp1_normal_resumo.csv': 'Exp. 1 (resumo)',
+  'exp1_normal_bruto.csv': 'Exp. 1 (repetições)',
+  'exp2a_latencia_uma_loja.csv': 'Exp. 2a',
+  'exp2b_latencia_todas.csv': 'Exp. 2b',
+  'exp3_indisponibilidade_resumo.csv': 'Exp. 3 (resumo)',
+  'exp3_indisponibilidade_bruto.csv': 'Exp. 3 (repetições)',
+  'exp4_resumo.csv': 'Exp. 4 (resumo)',
+  'exp4_transicoes.csv': 'Exp. 4 (transições)',
+  'exp4_circuit_breaker.csv': 'Exp. 4 (linha do tempo)',
+  'exp5_simultaneas.csv': 'Exp. 5',
+  'exp6_resumo.csv': 'Exp. 6 (resumo)',
+  'exp6_recuperacao.csv': 'Exp. 6 (linha do tempo)',
 }
 
 const LEGENDAS_GRAFICOS: Record<string, string> = {
-  g1: 'G1 · Sequencial × concorrente',
-  g2: 'G2 · Latência uniforme 0–500 ms',
-  g3: 'G3 · Latências 100/200/300/400 ms',
-  g4: 'G4 · Latência × clientes',
-  g5: 'G5 · Vazão × clientes',
-  g6: 'G6 · Indisponibilidade de uma loja',
+  g1: 'G1 · Funcionamento normal',
+  g2: 'G2 · Atraso em uma loja × timeout',
+  g3: 'G3 · Mesma latência em todas as lojas',
+  g4: 'G4 · Loja indisponível',
+  g5: 'G5 · Circuit breaker',
+  g6: 'G6 · Requisições simultâneas',
+  g7: 'G7 · Recuperação do serviço',
 }
 
 function linha(tabelas: TabelaCsv[], arquivo: string, filtro: (l: LinhaCsv) => boolean) {
@@ -28,25 +35,31 @@ function linha(tabelas: TabelaCsv[], arquivo: string, filtro: (l: LinhaCsv) => b
 }
 
 function Resumo({ tabelas }: { tabelas: TabelaCsv[] }) {
-  const seq = linha(tabelas, 'exp1_2_resumo.csv', (l) => l.modo === 'sequencial')
-  const conc = linha(tabelas, 'exp1_2_resumo.csv', (l) => l.modo === 'concorrente')
-  const carga = linha(tabelas, 'exp4_multiplos_clientes.csv', (l) => l.clientes === '50' && l.modo === 'concorrente')
-  const lenta = linha(tabelas, 'exp5_indisponibilidade.csv', (l) => l.cenario.startsWith('c)') && l.modo === 'concorrente')
-  if (!seq && !conc && !carga && !lenta) return null
+  const seq = linha(tabelas, 'exp1_normal_resumo.csv', (l) => l.modo === 'sequencial')
+  const conc = linha(tabelas, 'exp1_normal_resumo.csv', (l) => l.modo === 'concorrente')
+  const bloqueadas = linha(tabelas, 'exp4_resumo.csv', (l) => l.status_loja_alvo === 'circuito_aberto')
+  const lentas = linha(tabelas, 'exp4_resumo.csv', (l) => l.status_loja_alvo === 'timeout')
+  const carga = linha(tabelas, 'exp5_simultaneas.csv', (l) => l.clientes === '50' && l.modo === 'concorrente')
+  const volta = linha(tabelas, 'exp6_resumo.csv', (l) => l.tempo_ate_voltar_s !== '')
+  if (!seq && !bloqueadas && !carga && !volta) return null
   return (
     <section aria-label="Resumo" className="grade-metricas">
       {seq && conc && (
-        <Cartao tipo="metrica" variante="escura" rotulo={`Exp. 1 e 2 · speedup (${conc.n} rep.)`}
+        <Cartao tipo="metrica" variante="escura" rotulo={`Exp. 1 · speedup (${conc.n} rep.)`}
           valor={`${formatarNumero(Number(conc.speedup), 2)}×`}
           detalhe={`${formatarCelula(seq.media_ms)} ms → ${formatarCelula(conc.media_ms)} ms`} />
       )}
+      {bloqueadas && (
+        <Cartao tipo="metrica" rotulo="Exp. 4 · circuito aberto" valor={`${formatarCelula(bloqueadas.tempo_medio_ms)} ms`}
+          detalhe={`${bloqueadas.pesquisas} pesquisas sem chamar a loja${lentas ? `; com timeout: ${formatarCelula(lentas.tempo_medio_ms)} ms` : ''}`} />
+      )}
       {carga && (
-        <Cartao tipo="metrica" rotulo="Exp. 4 · 50 clientes" valor={`${formatarNumero(Number(carga.vazao_req_s))} req/s`}
+        <Cartao tipo="metrica" rotulo="Exp. 5 · 50 clientes" valor={`${formatarNumero(Number(carga.vazao_req_s))} req/s`}
           detalhe={`p95 ${formatarCelula(carga.latencia_p95_ms)} ms · ${carga.falhas} falhas`} />
       )}
-      {lenta && (
-        <Cartao tipo="metrica" rotulo="Exp. 5 · loja lenta" valor={`${formatarNumero(Number(lenta.tempo_total_ms), 0)} ms`}
-          detalhe={`timeout, resposta com ${lenta.lojas_ok} lojas`} />
+      {volta && (
+        <Cartao tipo="metrica" rotulo="Exp. 6 · recuperação" valor={`${formatarCelula(volta.tempo_ate_voltar_s)} s`}
+          detalhe={`até voltar a ser consultada · backend reiniciado: ${volta.backend_reiniciado}`} />
       )}
     </section>
   )
@@ -89,7 +102,7 @@ function LogPesquisas({ log, aoAtualizar }: { log: RespostaLog | null; aoAtualiz
   return (
     <section className="painel" aria-labelledby="t-log">
       <div className="painel-topo">
-        <h2 id="t-log">Últimas pesquisas registradas pelo agregador</h2>
+        <h2 id="t-log">Últimas pesquisas registradas pelo backend</h2>
         <button type="button" className="botao botao-contorno" onClick={aoAtualizar}>Atualizar</button>
       </div>
       <span className="nota">
@@ -102,21 +115,22 @@ function LogPesquisas({ log, aoAtualizar }: { log: RespostaLog | null; aoAtualiz
           <table className="tabela compacta">
             <thead>
               <tr>
-                <th scope="col">Horário</th><th scope="col">Operação</th><th scope="col">Produto</th><th scope="col">Modo</th>
+                <th scope="col">Horário</th><th scope="col">Pesquisa</th><th scope="col">Produto</th><th scope="col">Modo</th>
                 <th scope="col" className="num">Total (ms)</th><th scope="col">Tempo por loja (ms)</th>
-                <th scope="col">Lojas</th><th scope="col">Simult.</th><th scope="col">Status</th>
+                <th scope="col">Lojas</th><th scope="col">Parcial</th><th scope="col">Simult.</th><th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>
               {log.linhas.map((l, i) => (
                 <tr key={`${l.timestamp}-${i}`}>
                   <td className="mono">{(l.timestamp ?? '').split('T')[1] ?? l.timestamp}</td>
-                  <td>{l.operacao}</td>
+                  <td className="mono">{l.id_pesquisa}</td>
                   <td>{l.produto}</td>
                   <td>{l.modo}</td>
                   <td className="num">{formatarCelula(l.tempo_total_ms ?? '')}</td>
                   <td className="mono" style={{ fontSize: 13 }}>{formatarTemposLojas(l.tempos_lojas_ms ?? '')}</td>
                   <td>{l.lojas_responderam ? `${l.lojas_responderam}/${l.lojas_consultadas}` : ''}</td>
+                  <td>{l.resultado_parcial === 'True' ? 'sim' : ''}</td>
                   <td>{l.clientes_simultaneos}</td>
                   <td><span className="codigo-status">{l.status}</span></td>
                 </tr>
@@ -154,7 +168,7 @@ export function Experimentos({ ativa }: { ativa: boolean }) {
     <>
       <div className="painel-topo">
         <div className="intro">
-          <h1>Resultados dos 5 experimentos</h1>
+          <h1>Resultados dos 6 experimentos</h1>
           <p>Lidos de <span className="mono">backend/resultados/</span> · gerados por experimentos.py e graficos.py</p>
         </div>
         <span className="comando">python3 experimentos.py</span>

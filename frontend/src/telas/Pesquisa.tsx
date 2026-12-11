@@ -191,7 +191,7 @@ export function Pesquisa() {
           <section className="painel" aria-labelledby="t-tempos">
             <div className="painel-topo">
               <h2 id="t-tempos">{respostas.length > 1 ? 'Tempo de resposta: soma × máximo' : 'Tempo de resposta por loja'}</h2>
-              <span className="nota">cada bloco é uma loja (ms medidos pelo agregador)</span>
+              <span className="nota">cada bloco é uma loja (ms medidos pelo backend, com as novas tentativas)</span>
             </div>
             <BarrasTempo respostas={respostas} />
           </section>

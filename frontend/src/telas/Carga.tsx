@@ -71,15 +71,15 @@ export function Carga() {
       <div className="intro">
         <h1>Vários clientes ao mesmo tempo</h1>
         <p>
-          O gateway cria N clientes TCP que disparam a mesma pesquisa no mesmo instante (barreira de threads).
-          O agregador atende cada conexão numa thread própria.
+          O backend cria N clientes HTTP que disparam a mesma pesquisa contra a própria API no mesmo instante
+          (barreira de threads). Cada requisição é atendida numa thread do servidor HTTP.
         </p>
       </div>
 
       <form className="formulario" onSubmit={disparar}>
         <div className="linha-campos">
           <Segmentado legenda="Clientes simultâneos" opcoes={CLIENTES} valor={clientes} aoMudar={setClientes} />
-          <Segmentado legenda="Modo do agregador" opcoes={MODOS} valor={modo} aoMudar={setModo} />
+          <Segmentado legenda="Modo do backend" opcoes={MODOS} valor={modo} aoMudar={setModo} />
           <div className="campo campo-cresce" style={{ flexBasis: 180 }}>
             <label htmlFor="produto-carga" className="rotulo">Produto</label>
             <input id="produto-carga" className="entrada" value={produto} required onChange={(e) => setProduto(e.target.value)} />
@@ -104,6 +104,7 @@ export function Carga() {
             <Cartao tipo="metrica" rotulo="p95" valor={formatarMs(resultado.p95_ms)} />
             <Cartao tipo="metrica" rotulo="Mais lento" valor={formatarMs(resultado.max_ms)} detalhe={`mais rápido ${formatarMs(resultado.min_ms)}`} />
             <Cartao tipo="metrica" rotulo="Vazão" valor={resultado.vazao_req_s === null ? '—' : `${formatarNumero(resultado.vazao_req_s, 0)} req/s`} />
+            <Cartao tipo="metrica" rotulo="Resultados parciais" valor={`${resultado.resultados_parciais} de ${resultado.clientes}`} />
             <Cartao tipo="metrica" variante="escura" rotulo="Falhas" valor={`${resultado.falhas} de ${resultado.clientes}`} />
           </section>
 
@@ -118,7 +119,7 @@ export function Carga() {
             <Histograma tempos={resultado.tempos_ms} />
             {resultado.falhas === 0 ? (
               <Alerta tipo="sucesso" titulo={`${resultado.clientes} ${resultado.clientes === 1 ? 'cliente atendido' : 'clientes simultâneos atendidos'} sem nenhuma falha.`}>
-                {resultado.clientes >= 50 ? 'RNF03 atendido (pelo menos 50 clientes simultâneos sem falhas).' : undefined}
+                {resultado.clientes >= 50 ? 'RNF07 atendido (pelo menos 50 clientes simultâneos sem falhas).' : undefined}
               </Alerta>
             ) : (
               <Alerta tipo="aviso" titulo={`${resultado.falhas} de ${resultado.clientes} clientes falharam.`}>
