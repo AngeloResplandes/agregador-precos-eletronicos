@@ -199,7 +199,7 @@ Em `backend/`, o terminal 1 roda `python3 iniciar_servicos.py` (4 lojas + agrega
 | Sequencial | 30 | 621,11 | 2,52 | 612,83 | 623,64 | 1,00 |
 | Concorrente | 30 | 156,50 | 0,24 | 156,01 | 156,89 | **3,97** |
 
-![Gráfico 1](../backend/resultados/g1_sequencial_vs_concorrente.png)
+![Gráfico 1](../backend/resultados/trabalho1/g1_sequencial_vs_concorrente.png)
 
 ### 6.2 Experimento 3 — simulação de latência
 
@@ -214,7 +214,7 @@ Em `backend/`, o terminal 1 roda `python3 iniciar_servicos.py` (4 lojas + agrega
 | 350 | 1.421,23 | 356,36 | 3,99 |
 | 500 | 2.012,21 | 506,13 | 3,98 |
 
-![Gráfico 2](../backend/resultados/g2_latencia_uniforme.png)
+![Gráfico 2](../backend/resultados/trabalho1/g2_latencia_uniforme.png)
 
 **3b — Latências diferentes (100/200/300/400 ms)**
 
@@ -223,7 +223,7 @@ Em `backend/`, o terminal 1 roda `python3 iniciar_servicos.py` (4 lojas + agrega
 | Sequencial | 1.020,55 | 3,77 | 1.000 | soma das latências |
 | Concorrente | 405,93 | 1,36 | 400 | maior latência |
 
-![Gráfico 3](../backend/resultados/g3_latencia_heterogenea.png)
+![Gráfico 3](../backend/resultados/trabalho1/g3_latencia_heterogenea.png)
 
 ### 6.3 Experimento 4 — múltiplos clientes
 
@@ -240,9 +240,9 @@ Em `backend/`, o terminal 1 roda `python3 iniciar_servicos.py` (4 lojas + agrega
 | 50 | sequencial | 431,34 | 435,76 | 438,25 | 114,09 | 0 |
 | 50 | concorrente | 122,57 | 132,09 | 134,57 | 371,56 | 0 |
 
-![Gráfico 4](../backend/resultados/g4_multiplos_clientes_latencia.png)
+![Gráfico 4](../backend/resultados/trabalho1/g4_multiplos_clientes_latencia.png)
 
-![Gráfico 5](../backend/resultados/g5_multiplos_clientes_vazao.png)
+![Gráfico 5](../backend/resultados/trabalho1/g5_multiplos_clientes_vazao.png)
 
 ### 6.4 Experimento 5 — indisponibilidade de serviço
 
@@ -261,7 +261,7 @@ Em `backend/`, o terminal 1 roda `python3 iniciar_servicos.py` (4 lojas + agrega
 
 Em todos os cenários a pesquisa foi concluída e o menor preço (PichauSim) foi identificado corretamente.
 
-![Gráfico 6](../backend/resultados/g6_indisponibilidade.png)
+![Gráfico 6](../backend/resultados/trabalho1/g6_indisponibilidade.png)
 
 ### 6.5 Discussão
 

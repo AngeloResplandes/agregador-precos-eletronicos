@@ -10,3 +10,6 @@ __pycache__/
 .claude/
 AGENTS.md
 CLAUDE.md
+
+# Registros gerados pelo backend a cada pesquisa (Trabalho 2)
+backend/resultados/log_*.csv
