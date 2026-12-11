@@ -143,3 +143,15 @@ class ServidorQueDerruba(ServidorRespostaFixa):
 
     def __init__(self, atraso_s: float = 0.0):
         super().__init__(None, atraso_s)
+
+
+def criar_agregador(lojas, **opcoes):
+    """Agregador de teste: sem arquivos de log e com retry rápido (10 ms), salvo indicação contrária."""
+    from agregador import Agregador
+    from resiliencia import PoliticaRetry
+
+    opcoes.setdefault("arquivo_log", None)
+    opcoes.setdefault("arquivo_eventos", None)
+    opcoes.setdefault("timeout_loja", 2.0)
+    opcoes.setdefault("politica", PoliticaRetry(tentativas=3, intervalo_s=0.01))
+    return Agregador(lojas, **opcoes)

@@ -1,38 +1,35 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Módulo: agregador.py (Agregador concorrente via sockets TCP e threads)
+Módulo: agregador.py (Consulta às lojas com tolerância a falhas e consolidação das ofertas)
 
-Responsabilidades:
-  * receber pesquisas dos clientes (uma thread por cliente, via ServidorTCPMultithread);
-  * consultar as lojas de forma SEQUENCIAL ou CONCORRENTE (uma thread por loja);
-  * consolidar, ordenar e identificar a melhor oferta;
-  * registrar o tempo de cada pesquisa em resultados/log_pesquisas.csv.
-
-Uso:
-    python agregador.py [--porta 8000] [--timeout-loja 2.5] [--sem-log]
+Usado pelo backend (backend.py). Para cada loja há um ClienteLoja que aplica, nesta ordem:
+  1. circuit breaker: com o circuito aberto, a loja nem é chamada (status circuito_aberto);
+  2. timeout de TIMEOUT_LOJA por tentativa;
+  3. retry das falhas transitórias (conexão recusada/encerrada, HTTP 503), com backoff;
+  4. registro de cada tentativa em log_eventos.csv.
+As lojas são consultadas em modo sequencial (uma após a outra) ou concorrente (uma thread
+por loja). Uma loja com falha nunca derruba a pesquisa: o resultado sai com as demais e
+é marcado como parcial.
 """
-import argparse
-import csv
 import logging
-import os
-import sys
 import threading
 import time
-from datetime import datetime
+import uuid
+from dataclasses import dataclass
+from urllib.parse import urlencode
 
 import protocolo
-from config import ARQUIVO_LOG_PESQUISAS, HOST, LOJAS, PORTA_AGREGADOR, TIMEOUT_LOJA
-from servidor_base import ServidorTCPMultithread
-
-CAMPOS_LOG = ["timestamp", "cliente", "operacao", "produto", "modo", "criterio", "atraso_ms",
-              "tempo_total_ms", "tempos_lojas_ms", "lojas_consultadas", "lojas_responderam",
-              "lojas_falharam", "clientes_simultaneos", "status"]
+from cliente_http import ErroTransporte, requisitar_json, url_base
+from config import (ARQUIVO_LOG_EVENTOS, ARQUIVO_LOG_PESQUISAS, CB_LIMITE_FALHAS, CB_TEMPO_ABERTO_S, LOJAS,
+                    TIMEOUT_LOJA)
+from registro import CAMPOS_EVENTOS, CAMPOS_PESQUISAS, RegistroCSV, agora_iso
+from resiliencia import FECHADO, CircuitBreaker, PoliticaRetry
 
 # Campos obrigatórios de uma oferta devolvida por uma loja com status "sucesso"
 CAMPOS_TEXTO_OFERTA = ("produto", "specs")
 CAMPOS_NUMERICOS_OFERTA = ("preco", "frete", "preco_total", "avaliacao", "garantia_meses")
-RESPONDEU = (protocolo.STATUS_SUCESSO, protocolo.STATUS_NAO_ENCONTRADO)  # a loja respondeu (com ou sem o produto)
+OPERACAO_CIRCUITO = "circuit_breaker"  # valor da coluna "operacao" nas mudanças de estado do circuito
 
 
 def calcular_score_custo_beneficio(oferta: dict) -> float:
@@ -46,105 +43,179 @@ def calcular_score_custo_beneficio(oferta: dict) -> float:
 
 
 def validar_resposta_loja(operacao: str, resposta: dict) -> None:
-    """
-    Confere se uma resposta de 'sucesso' da loja tem os campos que o agregador usa.
-    Uma loja com defeito não pode derrubar a pesquisa: a resposta vira falha só daquela loja.
-    """
+    """Uma resposta HTTP 200 precisa ter status 'sucesso' e os campos que o agregador usa."""
     if resposta.get("status") != protocolo.STATUS_SUCESSO:
-        return
+        raise protocolo.MensagemInvalida(f"HTTP 200 com status {resposta.get('status')!r}")
     if operacao == protocolo.OP_CONSULTAR:
         for campo in CAMPOS_TEXTO_OFERTA:
             if not isinstance(resposta.get(campo), str):
-                raise protocolo.MensagemInvalida(f"resposta inválida da loja: campo de texto '{campo}' ausente")
+                raise protocolo.MensagemInvalida(f"campo de texto '{campo}' ausente")
         for campo in CAMPOS_NUMERICOS_OFERTA:
             valor = resposta.get(campo)
             if isinstance(valor, bool) or not isinstance(valor, (int, float)):
-                raise protocolo.MensagemInvalida(
-                    f"resposta inválida da loja: campo numérico '{campo}' ausente ou de tipo errado")
+                raise protocolo.MensagemInvalida(f"campo numérico '{campo}' ausente ou de tipo errado")
     elif operacao == protocolo.OP_LISTAR_PRODUTOS:
         produtos = resposta.get("produtos")
         if not isinstance(produtos, list) or not all(
                 isinstance(p, dict) and isinstance(p.get("chave"), str) for p in produtos):
-            raise protocolo.MensagemInvalida("resposta inválida da loja: lista 'produtos' malformada")
+            raise protocolo.MensagemInvalida("lista 'produtos' malformada")
 
 
-class RegistroPesquisas:
-    """Registro persistente (CSV) do tempo de execução das pesquisas. Thread-safe."""
+@dataclass
+class Tentativa:
+    resposta: dict
+    codigo_http: object  # int, ou None se não houve resposta HTTP
+    transitoria: bool  # vale a pena tentar de novo?
 
-    def __init__(self, caminho):
-        self.caminho = caminho
-        self._lock = threading.Lock()
-        if caminho:
-            os.makedirs(os.path.dirname(caminho), exist_ok=True)
 
-    def registrar(self, linha: dict) -> None:
-        if not self.caminho:
-            return
-        with self._lock:
-            novo = not os.path.exists(self.caminho) or os.path.getsize(self.caminho) == 0
-            with open(self.caminho, "a", newline="", encoding="utf-8") as arquivo:
-                escritor = csv.DictWriter(arquivo, fieldnames=CAMPOS_LOG)
-                if novo:
-                    escritor.writeheader()
-                escritor.writerow({c: linha.get(c, "") for c in CAMPOS_LOG})
+class ClienteLoja:
+    """Fala com UMA loja: circuit breaker, timeout por tentativa, retry e registro de eventos."""
+
+    def __init__(self, loja: dict, timeout_s: float, politica: PoliticaRetry, disjuntor: CircuitBreaker,
+                 eventos: RegistroCSV):
+        self.loja = loja
+        self.nome = loja["nome"]
+        self.base = url_base(loja["host"], loja["porta"])
+        self.timeout_s = timeout_s
+        self.politica = politica
+        self.disjuntor = disjuntor
+        self.eventos = eventos
+        self.log = logging.getLogger("agregador")
+
+    def _falha(self, status: str, detalhe: str) -> dict:
+        return {"fonte": self.nome, "status": status, "detalhe": detalhe}
+
+    def _tentar(self, operacao: str, caminho: str) -> Tentativa:
+        try:
+            codigo, corpo = requisitar_json("GET", self.base + caminho, timeout=self.timeout_s)
+        except ErroTransporte as exc:
+            return Tentativa(self._falha(exc.status, str(exc)), None, exc.transitorio)
+        if codigo == 503:
+            return Tentativa(self._falha(protocolo.STATUS_INDISPONIVEL, corpo.get("detalhe", "HTTP 503")), codigo, True)
+        if codigo == 404 and corpo.get("status") == protocolo.STATUS_NAO_ENCONTRADO:
+            return Tentativa({**corpo, "fonte": self.nome}, codigo, False)
+        if codigo == 200:
+            try:
+                validar_resposta_loja(operacao, corpo)
+            except protocolo.MensagemInvalida as exc:
+                return Tentativa(self._falha(protocolo.STATUS_ERRO_COMUNICACAO, f"resposta inválida da loja: {exc}"),
+                                 codigo, False)
+            return Tentativa({**corpo, "fonte": self.nome}, codigo, False)
+        status = protocolo.STATUS_ERRO_REQUISICAO if 400 <= codigo < 500 else protocolo.STATUS_ERRO_COMUNICACAO
+        return Tentativa(self._falha(status, f"HTTP {codigo}: {corpo.get('detalhe', 'resposta inesperada')}"),
+                         codigo, False)
+
+    def _registrar(self, id_pesquisa: str, operacao: str, tentativa: int, resposta: dict, codigo_http,
+                   tempo_ms: float) -> None:
+        status = resposta["status"]
+        disponivel = status not in protocolo.STATUS_FALHA_DISPONIBILIDADE and status != protocolo.STATUS_CIRCUITO_ABERTO
+        estado = self.disjuntor.estado
+        self.eventos.registrar({
+            "timestamp": agora_iso(), "id_pesquisa": id_pesquisa, "servico": self.nome, "operacao": operacao,
+            "tentativa": tentativa, "tempo_ms": tempo_ms, "resultado": status,
+            "codigo_http": "" if codigo_http is None else codigo_http, "timeout": status == protocolo.STATUS_TIMEOUT,
+            "detalhe": resposta.get("detalhe", ""), "estado_circuito": estado, "disponivel": disponivel,
+        })
+        if not disponivel:
+            self.log.warning("%s: %s (tentativa %s, circuito %s) %s", self.nome, status, tentativa, estado,
+                             resposta.get("detalhe", ""))
+
+    def chamar(self, operacao: str, caminho: str, id_pesquisa: str) -> dict:
+        inicio = time.perf_counter()
+        ficha = self.disjuntor.permitir()
+        if ficha is None:
+            resposta = self._falha(protocolo.STATUS_CIRCUITO_ABERTO, "circuit breaker aberto: a loja não foi chamada")
+            self._registrar(id_pesquisa, operacao, 0, resposta, None, 0.0)
+            resposta.update(tempo_loja_ms=protocolo.ms_desde(inicio), tentativas=0, estado_circuito=self.disjuntor.estado)
+            return resposta
+
+        def tentar(n: int) -> Tentativa:
+            t0 = time.perf_counter()
+            tentativa = self._tentar(operacao, caminho)
+            self._registrar(id_pesquisa, operacao, n, tentativa.resposta, tentativa.codigo_http, protocolo.ms_desde(t0))
+            return tentativa
+
+        try:
+            tentativa, n = self.politica.executar(tentar, lambda t: t.transitoria)
+        except Exception:
+            self.disjuntor.registrar_falha(ficha)  # um defeito inesperado nunca deixa a sonda presa
+            raise
+        resposta = tentativa.resposta
+        if resposta["status"] in protocolo.STATUS_FALHA_DISPONIBILIDADE:
+            self.disjuntor.registrar_falha(ficha)
+        else:  # respondeu (inclusive 4xx e "não encontrado"): a loja está viva
+            self.disjuntor.registrar_sucesso(ficha)
+        resposta.update(tempo_loja_ms=protocolo.ms_desde(inicio), tentativas=n, estado_circuito=self.disjuntor.estado)
+        return resposta
 
 
 class Agregador:
-    def __init__(self, lojas=None, timeout_loja: float = TIMEOUT_LOJA, arquivo_log=ARQUIVO_LOG_PESQUISAS):
-        self.lojas = lojas if lojas is not None else LOJAS
+    def __init__(self, lojas=None, timeout_loja: float = TIMEOUT_LOJA, arquivo_log=ARQUIVO_LOG_PESQUISAS,
+                 arquivo_eventos=ARQUIVO_LOG_EVENTOS, politica: PoliticaRetry = None,
+                 limite_falhas: int = CB_LIMITE_FALHAS, tempo_aberto_s: float = CB_TEMPO_ABERTO_S,
+                 relogio=time.monotonic):
+        self.lojas = list(lojas if lojas is not None else LOJAS)
         self.timeout_loja = timeout_loja
-        self.registro = RegistroPesquisas(arquivo_log)
+        self.politica = politica or PoliticaRetry()
+        self.limite_falhas = limite_falhas
+        self.tempo_aberto_s = tempo_aberto_s
+        self.registro = RegistroCSV(arquivo_log, CAMPOS_PESQUISAS)
+        self.eventos = RegistroCSV(arquivo_eventos, CAMPOS_EVENTOS)
         self.log = logging.getLogger("agregador")
         self._lock = threading.Lock()
         self.clientes_simultaneos = 0
+        self.clientes = [
+            ClienteLoja(loja, timeout_loja, self.politica,
+                        CircuitBreaker(loja["nome"], limite_falhas, tempo_aberto_s, relogio, self._circuito_mudou),
+                        self.eventos)
+            for loja in self.lojas]
 
-    # ------------------------------------------------------------------ comunicação com as lojas
-    def consultar_loja(self, loja: dict, mensagem: dict) -> dict:
-        """Envia uma requisição a UMA loja e devolve a resposta (ou a falha, já classificada)."""
-        inicio = time.perf_counter()
-        try:
-            resposta = protocolo.requisitar(loja["host"], loja["porta"], mensagem, self.timeout_loja)
-            resposta.setdefault("fonte", loja["nome"])
-            validar_resposta_loja(mensagem.get("operacao"), resposta)
-        except Exception as exc:  # recusa, queda, timeout, resposta inválida...
-            status = protocolo.STATUS_TIMEOUT if isinstance(exc, TimeoutError) else protocolo.STATUS_ERRO_COMUNICACAO
-            resposta = {"fonte": loja["nome"], "produto": mensagem.get("produto"), "preco": None,
-                        "preco_total": None, "status": status, "detalhe": f"{type(exc).__name__}: {exc}"}
-        resposta["tempo_loja_ms"] = protocolo.ms_desde(inicio)
-        return resposta
+    def _circuito_mudou(self, nome: str, anterior: str, novo: str, motivo: str) -> None:
+        """Chamado pelo disjuntor (dentro do lock dele): só registra, não consulta o disjuntor."""
+        self.log.warning("circuit breaker de %s: %s -> %s (%s)", nome, anterior, novo, motivo)
+        self.eventos.registrar({"timestamp": agora_iso(), "servico": nome, "operacao": OPERACAO_CIRCUITO,
+                                "resultado": f"circuito_{novo}", "detalhe": f"{anterior} -> {novo}: {motivo}",
+                                "estado_circuito": novo, "disponivel": novo == FECHADO})
 
-    def consultar_todas(self, mensagem: dict, modo: str) -> list:
+    def consultar_todas(self, operacao: str, caminho: str, modo: str, id_pesquisa: str) -> list:
         """Consulta todas as lojas no modo indicado; preserva a ordem do cadastro."""
-        resultados = [None] * len(self.lojas)
+        resultados = [None] * len(self.clientes)
 
-        def tarefa(indice, loja):  # cada thread grava só no seu índice: dispensa lock
-            resultados[indice] = self.consultar_loja(loja, mensagem)
+        def tarefa(indice: int, cliente: ClienteLoja):  # cada thread grava só no seu índice: dispensa lock
+            resultados[indice] = cliente.chamar(operacao, caminho, id_pesquisa)
 
         if modo == protocolo.MODO_SEQUENCIAL:
-            for i, loja in enumerate(self.lojas):
-                tarefa(i, loja)
+            for i, cliente in enumerate(self.clientes):
+                tarefa(i, cliente)
         else:
-            threads = [threading.Thread(target=tarefa, args=(i, loja)) for i, loja in enumerate(self.lojas)]
+            threads = [threading.Thread(target=tarefa, args=(i, c)) for i, c in enumerate(self.clientes)]
             for t in threads:
                 t.start()
             for t in threads:
                 t.join()
         return resultados
 
-    # ------------------------------------------------------------------ operações
     def executar_busca(self, produto: str, modo: str = protocolo.MODO_CONCORRENTE,
-                       criterio: str = protocolo.CRITERIO_PRECO, atraso_ms=None) -> dict:
-        mensagem = {"operacao": protocolo.OP_CONSULTAR, "produto": produto}
+                       criterio: str = protocolo.CRITERIO_PRECO, atraso_ms=None, cliente: str = "local") -> dict:
+        id_pesquisa = uuid.uuid4().hex[:8]
+        consulta = {"nome": produto}
         if atraso_ms is not None:
-            mensagem["atraso_ms"] = atraso_ms
-
+            consulta["atraso_ms"] = atraso_ms
+        with self._lock:
+            self.clientes_simultaneos += 1
+            simultaneos = self.clientes_simultaneos
         inicio = time.perf_counter()
-        resultados = self.consultar_todas(mensagem, modo)
+        try:
+            resultados = self.consultar_todas(protocolo.OP_CONSULTAR, "/api/produtos?" + urlencode(consulta),
+                                              modo, id_pesquisa)
+        finally:
+            with self._lock:
+                self.clientes_simultaneos -= 1
         tempo_total_ms = protocolo.ms_desde(inicio)
 
         ofertas = [r for r in resultados if r["status"] == protocolo.STATUS_SUCESSO]
-        nao_encontrado = [r for r in resultados if r["status"] == protocolo.STATUS_NAO_ENCONTRADO]
-        falhas = [r for r in resultados if r["status"] not in RESPONDEU]
+        sem_produto = [r for r in resultados if r["status"] == protocolo.STATUS_NAO_ENCONTRADO]
+        falhas = [r for r in resultados if r["status"] not in protocolo.STATUS_RESPONDEU]
         for oferta in ofertas:
             oferta["score_custo_beneficio"] = calcular_score_custo_beneficio(oferta)
         if criterio == protocolo.CRITERIO_CUSTO_BENEFICIO:
@@ -152,111 +223,47 @@ class Agregador:
         else:
             ofertas.sort(key=lambda o: o["preco_total"])
 
-        return {
+        resposta = {
             "status": protocolo.STATUS_SUCESSO if ofertas else protocolo.STATUS_NAO_ENCONTRADO,
+            "id_pesquisa": id_pesquisa,
             "produto_pesquisado": produto,
             "modo_execucao": modo,
             "criterio_ordenacao": criterio,
             "tempo_total_ms": tempo_total_ms,
             "tempos_lojas_ms": {r["fonte"]: r["tempo_loja_ms"] for r in resultados},
-            "total_lojas_consultadas": len(self.lojas),
-            "total_lojas_responderam": len(ofertas) + len(nao_encontrado),
+            "total_lojas_consultadas": len(resultados),
+            "total_lojas_responderam": len(ofertas) + len(sem_produto),
             "total_ofertas": len(ofertas),
+            "resultado_parcial": 0 < len(falhas) < len(resultados),
+            "lojas_indisponiveis": [r["fonte"] for r in falhas],
             "menor_preco": min(ofertas, key=lambda o: o["preco_total"]) if ofertas else None,
             "melhor_custo_beneficio": max(ofertas, key=lambda o: o["score_custo_beneficio"]) if ofertas else None,
             "ofertas_ordenadas": ofertas,
-            "lojas_sem_produto": [r["fonte"] for r in nao_encontrado],
+            "lojas_sem_produto": [r["fonte"] for r in sem_produto],
             "ocorrencias_ou_falhas": falhas,
+            "estado_circuitos": {c.nome: c.disjuntor.estado for c in self.clientes},
         }
+        self.registro.registrar({
+            "timestamp": agora_iso(), "id_pesquisa": id_pesquisa, "cliente": cliente,
+            "operacao": protocolo.OP_CONSULTAR, "produto": produto, "modo": modo, "criterio": criterio,
+            "atraso_ms": "" if atraso_ms is None else atraso_ms, "tempo_total_ms": tempo_total_ms,
+            "tempos_lojas_ms": ";".join(f"{loja}={ms}" for loja, ms in resposta["tempos_lojas_ms"].items()),
+            "lojas_consultadas": len(resultados), "lojas_responderam": resposta["total_lojas_responderam"],
+            "lojas_falharam": len(falhas), "resultado_parcial": resposta["resultado_parcial"],
+            "clientes_simultaneos": simultaneos, "status": resposta["status"],
+        })
+        self.log.info("%s pesquisou '%s' (%s) em %s ms: %s ofertas, %s falhas", cliente, produto, modo,
+                      tempo_total_ms, len(ofertas), len(falhas))
+        return resposta
 
     def listar_produtos(self) -> dict:
-        resultados = self.consultar_todas({"operacao": protocolo.OP_LISTAR_PRODUTOS, "atraso_ms": 0},
-                                          protocolo.MODO_CONCORRENTE)
+        """União ordenada das chaves dos catálogos (lojas consultadas em paralelo, sem latência)."""
+        resultados = self.consultar_todas(protocolo.OP_LISTAR_PRODUTOS, "/api/catalogo?atraso_ms=0",
+                                          protocolo.MODO_CONCORRENTE, uuid.uuid4().hex[:8])
         ok = [r for r in resultados if r["status"] == protocolo.STATUS_SUCESSO]
         return {"status": protocolo.STATUS_SUCESSO,
                 "produtos": sorted({p["chave"] for r in ok for p in r["produtos"]}),
                 "ocorrencias_ou_falhas": [r for r in resultados if r["status"] != protocolo.STATUS_SUCESSO]}
 
-    # ------------------------------------------------------------------ atendimento ao cliente
-    def responder(self, req: dict) -> dict:
-        """Executa a operação pedida pelo cliente (ou devolve o erro de requisição)."""
-        operacao = req.get("operacao")
-        if operacao == protocolo.OP_LISTAR_PRODUTOS:
-            return self.listar_produtos()
-        if operacao != protocolo.OP_CONSULTAR:
-            return protocolo.resposta_erro(protocolo.STATUS_ERRO_REQUISICAO, f"operação desconhecida: {operacao!r}")
-        try:
-            pesquisa = protocolo.validar_pesquisa(req)
-        except ValueError as exc:
-            return protocolo.resposta_erro(protocolo.STATUS_ERRO_REQUISICAO, str(exc))
-        return self.executar_busca(*pesquisa)
-
-    def tratar(self, req: dict, endereco=None) -> dict:
-        """Chamado pelo servidor TCP, uma thread por cliente: responde e registra a pesquisa no CSV."""
-        if req.get("operacao") == protocolo.OP_PING:  # verificação de saúde: não entra no registro
-            return {"status": protocolo.STATUS_SUCESSO, "operacao": "pong"}
-
-        with self._lock:
-            self.clientes_simultaneos += 1
-            simultaneos = self.clientes_simultaneos
-        try:
-            resposta = self.responder(req)
-        finally:
-            with self._lock:
-                self.clientes_simultaneos -= 1
-
-        cliente = f"{endereco[0]}:{endereco[1]}" if endereco else "local"
-        linha = {"timestamp": datetime.now().isoformat(timespec="milliseconds"), "cliente": cliente,
-                 "operacao": req.get("operacao"), "clientes_simultaneos": simultaneos,
-                 "status": resposta.get("status")}
-        if "tempo_total_ms" in resposta:  # pesquisa executada
-            linha.update({
-                "produto": resposta["produto_pesquisado"], "modo": resposta["modo_execucao"],
-                "criterio": resposta["criterio_ordenacao"], "atraso_ms": req.get("atraso_ms", ""),
-                "tempo_total_ms": resposta["tempo_total_ms"],
-                "tempos_lojas_ms": ";".join(f"{loja}={ms}" for loja, ms in resposta["tempos_lojas_ms"].items()),
-                "lojas_consultadas": resposta["total_lojas_consultadas"],
-                "lojas_responderam": resposta["total_lojas_responderam"],
-                "lojas_falharam": len(resposta["ocorrencias_ou_falhas"]),
-            })
-            self.log.info("%s consultou '%s' (%s) em %s ms -> %s", cliente, linha["produto"], linha["modo"],
-                          linha["tempo_total_ms"], linha["status"])
-        self.registro.registrar(linha)
-        return resposta
-
-
-def criar_servidor_agregador(agregador: Agregador = None, host: str = HOST,
-                             porta: int = PORTA_AGREGADOR) -> ServidorTCPMultithread:
-    return ServidorTCPMultithread("agregador", host, porta, (agregador or Agregador()).tratar, backlog=256)
-
-
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Agregador concorrente de preços de eletrônicos.")
-    parser.add_argument("--host", default=HOST)
-    parser.add_argument("--porta", type=int, default=PORTA_AGREGADOR)
-    parser.add_argument("--timeout-loja", type=float, default=TIMEOUT_LOJA)
-    parser.add_argument("--sem-log", action="store_true", help="não grava resultados/log_pesquisas.csv")
-    args = parser.parse_args(argv)
-
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
-    agregador = Agregador(timeout_loja=args.timeout_loja, arquivo_log=None if args.sem_log else ARQUIVO_LOG_PESQUISAS)
-    servidor = criar_servidor_agregador(agregador, args.host, args.porta)
-    try:
-        servidor.iniciar()
-    except OSError as exc:
-        print(f"[ERRO] Não foi possível abrir a porta {args.porta}: {exc}", file=sys.stderr)
-        return 1
-
-    print(f"[*] AGREGADOR DE ELETRÔNICOS ativo em {args.host}:{servidor.porta} "
-          f"({len(agregador.lojas)} lojas, timeout {args.timeout_loja}s)", flush=True)
-    try:
-        servidor.servir_para_sempre()
-    except KeyboardInterrupt:
-        print("\n[!] Encerrando agregador...", flush=True)
-    finally:
-        servidor.encerrar()
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    def circuitos(self) -> list:
+        return [{"nome": c.nome, **c.disjuntor.resumo()} for c in self.clientes]
