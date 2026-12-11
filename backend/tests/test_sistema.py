@@ -133,8 +133,13 @@ class TestEncerramento(unittest.TestCase):
             processo.send_signal(signal.SIGTERM)
             self.assertEqual(processo.wait(timeout=15), 0)
         finally:
-            if processo.poll() is None:
-                processo.kill()
+            if processo.poll() is None:  # SIGTERM primeiro: o backend encerra as lojas que subiu
+                processo.terminate()
+                try:
+                    processo.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    processo.kill()
+                    processo.wait()
         self.assertFalse(any(porta_em_uso(HOST, porta) for porta in PORTAS))
 
     def test_segundo_ambiente_recusa_portas_ocupadas(self):
