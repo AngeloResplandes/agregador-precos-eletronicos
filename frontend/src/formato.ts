@@ -1,3 +1,5 @@
+import type { EstadoCircuito } from './api'
+
 // Formatação no padrão brasileiro.
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -38,4 +40,11 @@ export function formatarTemposLojas(texto: string): string {
       return `${nomeCurto(loja)} ${formatarCelula(ms ?? '')}`
     })
     .join(' · ')
+}
+
+/** Rótulo do estado do circuit breaker (usado por SeloCircuito e pelas telas). */
+export const ROTULO_CIRCUITO: Record<EstadoCircuito, string> = {
+  fechado: 'circuito fechado',
+  meio_aberto: 'circuito meio-aberto',
+  aberto: 'circuito aberto',
 }

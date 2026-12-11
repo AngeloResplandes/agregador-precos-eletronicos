@@ -17,7 +17,7 @@ export interface StatusSistema {
   saude: Saude | null
   lojas: StatusLoja[]
   gerenciaProcessos: boolean
-  /** Erro ao falar com o gateway (null quando ele respondeu). */
+  /** Erro ao falar com o backend (null quando ele respondeu). */
   erro: string | null
   carregado: boolean
   atualizar: () => Promise<void>
@@ -25,7 +25,7 @@ export interface StatusSistema {
 
 const SEM_STATUS = { saude: null, lojas: [], gerenciaProcessos: false, erro: null, carregado: false }
 
-/** Consulta o status do agregador e das lojas (ping TCP feito pelo gateway) a cada `intervaloMs`. */
+/** Consulta a saúde do backend e das lojas (GET /api/saude de cada loja, feito pelo backend) a cada `intervaloMs`. */
 function useStatusSistema(intervaloMs = 2000): StatusSistema {
   const [estado, setEstado] = useState<Omit<StatusSistema, 'atualizar'>>(SEM_STATUS)
   const emAndamento = useRef(false)
@@ -37,7 +37,7 @@ function useStatusSistema(intervaloMs = 2000): StatusSistema {
       const [saude, status] = await Promise.all([api.saude(), api.lojas()])
       setEstado({ saude, lojas: status.lojas, gerenciaProcessos: status.gerencia_processos, erro: null, carregado: true })
     } catch (e) {
-      // Sem gateway não há status confiável: não mostrar lojas (nem botões) desatualizados.
+      // Sem backend não há status confiável: não mostrar lojas (nem botões) desatualizados.
       setEstado({ ...SEM_STATUS, erro: mensagemDeErro(e), carregado: true })
     } finally {
       emAndamento.current = false
@@ -59,22 +59,24 @@ function PilulasStatus({ status }: { status: StatusSistema }) {
     return <span className="pilula"><span className="ponto desligado" />Verificando…</span>
   }
   if (status.erro) {
-    return <span className="pilula"><span className="ponto alerta" />Gateway HTTP fora do ar</span>
+    return <span className="pilula"><span className="ponto alerta" />Backend fora do ar</span>
   }
-  const noAr = status.lojas.filter((loja) => loja.online).length
+  const disponiveis = status.lojas.filter((loja) => loja.disponivel).length
   const total = status.lojas.length
-  const agregadorOk = status.saude?.agregador_online ?? false
-  const porta = status.saude?.agregador.split(':').pop()
+  const abertos = status.lojas.filter((loja) => loja.circuito.estado !== 'fechado').length
   return (
     <>
+      <span className="pilula"><span className="ponto ok" />Backend no ar</span>
       <span className="pilula">
-        <span className={`ponto ${agregadorOk ? 'ok' : 'alerta'}`} />
-        {agregadorOk ? `Agregador :${porta}` : 'Agregador fora do ar'}
+        <span className={`ponto ${disponiveis === total ? 'ok' : 'alerta'}`} />
+        {disponiveis}/{total} lojas disponíveis
       </span>
-      <span className="pilula">
-        <span className={`ponto ${noAr === total ? 'ok' : 'alerta'}`} />
-        {noAr}/{total} lojas no ar
-      </span>
+      {abertos > 0 && (
+        <span className="pilula">
+          <span className="ponto alerta" />
+          {abertos} {abertos === 1 ? 'circuito aberto' : 'circuitos abertos'}
+        </span>
+      )}
     </>
   )
 }
@@ -86,7 +88,7 @@ function Cabecalho({ abaAtual, aoTrocarAba, status }: { abaAtual: string; aoTroc
         <div className="cabecalho-topo">
           <div className="marca">
             <span className="marca-nome">Agregador de Eletrônicos</span>
-            <span className="marca-sub">Trabalho 1 · Sistemas Distribuídos · sockets TCP + threads</span>
+            <span className="marca-sub">Trabalho 2 · Sistemas Distribuídos · REST/JSON + tolerância a falhas</span>
           </div>
           <div className="pilulas" aria-live="polite">
             <PilulasStatus status={status} />

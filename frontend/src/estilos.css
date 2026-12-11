@@ -935,6 +935,103 @@ a {
   padding: 8px 0;
 }
 
+/* ---------------------------------------------------------------- tolerância a falhas (T2) */
+.selo.indisponivel {
+  background: var(--laranja-claro);
+  color: var(--laranja-texto);
+}
+
+.selo.indisponivel .ponto {
+  width: 8px;
+  height: 8px;
+  background: var(--laranja);
+}
+
+.loja.degradada {
+  border: 2px solid var(--laranja);
+}
+
+.loja-estado {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.loja-estado div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.loja-estado dt {
+  min-width: 80px;
+  color: var(--suave);
+}
+
+.loja-estado dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.loja-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.loja-acoes .botao {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.simulacao {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--linha-suave);
+}
+
+.simulacao .campo {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.simulacao .campo-numero {
+  flex: 0 1 120px;
+}
+
+.circuito {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-family: var(--fonte-mono);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.circuito.fechado {
+  background: var(--verde-claro);
+  color: var(--verde-texto);
+}
+
+.circuito.meio_aberto {
+  background: var(--laranja-claro);
+  color: var(--laranja-texto);
+}
+
+.circuito.aberto {
+  background: var(--navy);
+  color: var(--sobre-escuro);
+}
+
 /* ---------------------------------------------------------------- telas estreitas (até 640 px) */
 @media (max-width: 640px) {
   :root {

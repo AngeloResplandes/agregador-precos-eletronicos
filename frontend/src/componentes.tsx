@@ -1,6 +1,7 @@
 // Componentes usados por mais de uma tela.
 import type { ReactNode } from 'react'
-import type { RespostaConsulta } from './api'
+import type { EstadoCircuito, Ocorrencia, RespostaConsulta } from './api'
+import { ROTULO_CIRCUITO } from './formato'
 import { formatarMs, formatarNumero, nomeCurto } from './formato'
 
 // ---------------------------------------------------------------- Alerta
@@ -29,12 +30,27 @@ export function Alerta({ tipo = 'aviso', titulo, children }: { tipo?: TipoAlerta
   )
 }
 
-/** RF05/RNF04: lojas sem o produto e lojas que falharam, com o motivo, sem esconder o resultado das demais. */
+// ---------------------------------------------------------------- circuito
+/** Estado do circuit breaker de uma loja. */
+export function SeloCircuito({ estado }: { estado: EstadoCircuito }) {
+  return <span className={`circuito ${estado}`}>{ROTULO_CIRCUITO[estado]}</span>
+}
+
+function textoTentativas(falha: Ocorrencia): string {
+  if (falha.tentativas === 0) return 'não chamada'
+  return `${falha.tentativas} ${falha.tentativas === 1 ? 'tentativa' : 'tentativas'}`
+}
+
+/**
+ * RF06/RF07: lojas sem o produto e lojas que falharam, com o motivo, as tentativas (retry) e o
+ * estado do circuito, sem esconder o resultado das demais (resultado parcial).
+ */
 export function AlertasConsulta({ resposta }: { resposta: RespostaConsulta }) {
   const falhas = resposta.ocorrencias_ou_falhas
+  const todasFalharam = falhas.length > 0 && resposta.total_lojas_responderam === 0
   return (
     <>
-      {resposta.status === 'nao_encontrado' && (
+      {resposta.status === 'nao_encontrado' && !todasFalharam && (
         <Alerta tipo="info" titulo={`Nenhuma loja tem “${resposta.produto_pesquisado}”.`}>
           {falhas.length > 0
             ? 'Além disso, algumas lojas não responderam (veja abaixo).'
@@ -43,13 +59,16 @@ export function AlertasConsulta({ resposta }: { resposta: RespostaConsulta }) {
       )}
       {falhas.length > 0 && (
         <Alerta
-          tipo="aviso"
-          titulo={`${resposta.total_lojas_responderam}/${resposta.total_lojas_consultadas} lojas responderam. A pesquisa continuou com as demais.`}
+          tipo={todasFalharam ? 'erro' : 'aviso'}
+          titulo={todasFalharam
+            ? 'Nenhuma loja respondeu: não há ofertas para mostrar.'
+            : `Resultado parcial: ${resposta.total_lojas_responderam}/${resposta.total_lojas_consultadas} lojas responderam. A pesquisa continuou com as demais.`}
         >
           <ul>
             {falhas.map((falha) => (
               <li key={falha.fonte}>
-                <b>{falha.fonte}</b> · <span className="codigo-status">{falha.status}</span>
+                <b>{falha.fonte}</b> · <span className="codigo-status">{falha.status}</span> · {textoTentativas(falha)}
+                {' · '}<SeloCircuito estado={falha.estado_circuito} />
                 {falha.detalhe ? ` · ${falha.detalhe}` : ''}
               </li>
             ))}
@@ -115,7 +134,7 @@ export function Segmentado<T extends string | number>({ legenda, opcoes, valor, 
 
 // ---------------------------------------------------------------- BarrasTempo
 /**
- * Tempo de cada loja medido pelo agregador, uma linha por resposta. No sequencial os blocos se
+ * Tempo de cada loja medido pelo backend (inclui as novas tentativas), uma linha por resposta. No sequencial os blocos se
  * somam (uma loja depois da outra); no concorrente ficam empilhados e o total é o da loja mais
  * lenta. Todas as linhas usam a mesma escala para a diferença ficar visível.
  */
