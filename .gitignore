@@ -13,3 +13,5 @@ CLAUDE.md
 
 # Registros gerados pelo backend a cada pesquisa (Trabalho 2)
 backend/resultados/log_*.csv
+
+backend/resultados/exp_log_*.csv

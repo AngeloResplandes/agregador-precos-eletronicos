@@ -83,9 +83,10 @@ def legenda_status(ax, status, **opcoes):
 
 def g1_normal():
     linhas = {l["modo"]: l for l in ler("exp1_normal_resumo.csv")}
-    fig, ax = novo_grafico((6.4, 4.4), "Exp. 1 — Funcionamento normal",
-                           f"Média de {linhas['sequencial']['n']} pesquisas com as 4 lojas no ar "
-                           f"(speedup {linhas['concorrente']['speedup']}x); tracejado = tempo médio de uma loja",
+    speedup = linhas["concorrente"]["speedup"].replace(".", ",")
+    fig, ax = novo_grafico((7.2, 4.4), "Exp. 1 — Funcionamento normal",
+                           f"{linhas['sequencial']['n']} pesquisas, 4 lojas no ar · speedup {speedup}× · "
+                           "tracejado = média de uma loja",
                            "Tempo total da pesquisa (ms)")
     medias = [float(linhas[m]["media_ms"]) for m in MODOS]
     desvios = [float(linhas[m]["desvio_ms"]) for m in MODOS]
@@ -102,15 +103,16 @@ def g1_normal():
 
 def g2_latencia_uma_loja():
     dados = ler("exp2a_latencia_uma_loja.csv")
+    timeout = f"{TIMEOUT_LOJA:g}".replace(".", ",")
     fig, ax = novo_grafico((7.2, 4.4), f"Exp. 2a — Atraso artificial só na {ALVO}",
-                           f"O timeout de {TIMEOUT_LOJA:g} s limita a espera; X = a loja estourou o timeout",
+                           f"O timeout de {timeout} s limita a espera; X = a loja estourou o timeout",
                            "Tempo total da pesquisa (ms)", "Atraso extra da loja (ms)")
     linhas_por_modo(ax, dados, "atraso_extra_ms", "media_ms", "ms")
     estouros = [l for l in dados if l["status_loja_alvo"] == "timeout"]
     ax.scatter([int(l["atraso_extra_ms"]) for l in estouros], [float(l["media_ms"]) for l in estouros],
                marker="x", s=90, color=TEXTO, zorder=3)
     ax.axvline(TIMEOUT_LOJA * 1000, color=TEXTO_2, linestyle=":", lw=1)
-    ax.text(TIMEOUT_LOJA * 1000, ax.get_ylim()[1] * 0.97, " timeout", color=TEXTO_2, va="top", fontsize=9)
+    ax.text(TIMEOUT_LOJA * 1000, ax.get_ylim()[1] * 0.03, " timeout", color=TEXTO_2, va="bottom", fontsize=9)
     ax.set_xlim(-100, max(int(l["atraso_extra_ms"]) for l in dados) * 1.18)
     ax.legend(loc="upper left")
     salvar(fig, "g2_latencia_uma_loja.png")
