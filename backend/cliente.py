@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Módulo: cliente.py (Interface do usuário comprador via socket TCP)
+Módulo: cliente.py (Cliente de terminal da API REST do backend)
 
-Uso:
-    python cliente.py                                  # menu interativo
-    python cliente.py notebook                         # compara sequencial x concorrente
+Uso (com o backend no ar: python3 backend.py):
+    python cliente.py rtx 4060                          # compara sequencial x concorrente
     python cliente.py rtx 4060 --modo concorrente --criterio custo_beneficio
-    python cliente.py --listar                         # catálogo disponível
-    python cliente.py rtx 4060 --clientes 20           # 20 clientes simultâneos (Exp. 4)
+    python cliente.py --listar                          # catálogo disponível
+    python cliente.py rtx 4060 --clientes 20            # 20 clientes simultâneos (Exp. 5)
+    python cliente.py ssd --url http://127.0.0.1:8080   # outro backend
 """
 import argparse
 import statistics
@@ -17,74 +17,68 @@ import threading
 import time
 
 import protocolo
-from config import HOST, MAX_CLIENTES_CARGA, PORTA_AGREGADOR, TIMEOUT_CLIENTE
+from cliente_http import ErroConexao, ErroTimeout, ErroTransporte, requisitar_json
+from config import MAX_CLIENTES_CARGA, TIMEOUT_CLIENTE, URL_BACKEND
 
 LARGURA = 100
 
 
 class ErroCliente(Exception):
-    """Falha de comunicação com o agregador, com mensagem amigável."""
+    """Falha ao falar com o backend, com mensagem amigável."""
 
 
-# ---------------------------------------------------------------------- comunicação com o agregador
-def _requisitar(mensagem: dict, host: str, porta: int, timeout: float) -> dict:
+# ---------------------------------------------------------------------- comunicação com o backend
+def _chamar(metodo: str, url: str, rota: str, corpo=None, timeout: float = TIMEOUT_CLIENTE) -> dict:
     try:
-        return protocolo.requisitar(host, porta, mensagem, timeout)
-    except ConnectionRefusedError:
-        raise ErroCliente(f"agregador indisponível em {host}:{porta} (conexão recusada). Ele foi iniciado?") from None
-    except TimeoutError:
-        raise ErroCliente(f"o agregador não respondeu em {timeout}s") from None
-    except protocolo.ConexaoEncerrada:
-        raise ErroCliente("o agregador encerrou a conexão sem responder") from None
-    except protocolo.MensagemInvalida as exc:
-        raise ErroCliente(f"resposta inválida do agregador: {exc}") from None
-    except OSError as exc:
-        raise ErroCliente(f"falha de comunicação com o agregador: {exc}") from None
+        codigo, resposta = requisitar_json(metodo, url + rota, corpo, timeout)
+    except ErroTimeout:
+        raise ErroCliente(f"o backend não respondeu em {timeout:g} s") from None
+    except ErroConexao:
+        raise ErroCliente(f"backend indisponível em {url} (conexão recusada). Ele foi iniciado? "
+                          "(python3 backend.py)") from None
+    except ErroTransporte as exc:
+        raise ErroCliente(f"resposta inválida do backend: {exc}") from None
+    if codigo >= 400:
+        raise ErroCliente(f"o backend recusou a requisição (HTTP {codigo}, {resposta.get('status')}): "
+                          f"{resposta.get('detalhe')}")
+    return resposta
 
 
-def requisitar_agregador(produto: str, modo: str = protocolo.MODO_CONCORRENTE,
-                         criterio: str = protocolo.CRITERIO_PRECO, atraso_ms=None,
-                         host: str = HOST, porta: int = PORTA_AGREGADOR, timeout: float = TIMEOUT_CLIENTE) -> dict:
-    """Envia uma pesquisa ao agregador e devolve a resposta consolidada."""
-    mensagem = {"operacao": protocolo.OP_CONSULTAR, "produto": produto, "modo": modo, "criterio": criterio}
+def montar_pedido(produto: str, modo: str, criterio: str = protocolo.CRITERIO_PRECO, atraso_ms=None) -> dict:
+    pedido = {"produto": produto, "modo": modo, "criterio": criterio}
     if atraso_ms is not None:
-        mensagem["atraso_ms"] = atraso_ms
-    return _requisitar(mensagem, host, porta, timeout)
+        pedido["atraso_ms"] = atraso_ms
+    return pedido
 
 
-def listar_produtos(host: str = HOST, porta: int = PORTA_AGREGADOR, timeout: float = TIMEOUT_CLIENTE) -> dict:
-    return _requisitar({"operacao": protocolo.OP_LISTAR_PRODUTOS}, host, porta, timeout)
+def consultar(produto: str, modo: str = protocolo.MODO_COMPARAR, criterio: str = protocolo.CRITERIO_PRECO,
+              atraso_ms=None, url: str = URL_BACKEND, timeout: float = TIMEOUT_CLIENTE) -> dict:
+    """POST /api/consultar. Em 'comparar' o backend devolve {sequencial, concorrente, speedup}."""
+    return _chamar("POST", url, "/api/consultar", montar_pedido(produto, modo, criterio, atraso_ms), timeout)
 
 
-def comparar(produto: str, criterio: str = protocolo.CRITERIO_PRECO, atraso_ms=None, **conexao) -> dict:
-    """Faz a mesma pesquisa nos dois modos e calcula o speedup (tempo sequencial / concorrente)."""
-    seq = requisitar_agregador(produto, protocolo.MODO_SEQUENCIAL, criterio, atraso_ms, **conexao)
-    conc = requisitar_agregador(produto, protocolo.MODO_CONCORRENTE, criterio, atraso_ms, **conexao)
-    t_seq, t_conc = seq.get("tempo_total_ms"), conc.get("tempo_total_ms")
-    return {"status": conc["status"], "modo_execucao": protocolo.MODO_COMPARAR,
-            "sequencial": seq, "concorrente": conc,
-            "speedup": round(t_seq / t_conc, 2) if t_seq and t_conc else None}
+def listar_produtos(url: str = URL_BACKEND) -> dict:
+    return _chamar("GET", url, "/api/produtos")
 
 
-def disparar_clientes_simultaneos(n: int, produto: str, modo: str, criterio: str = protocolo.CRITERIO_PRECO,
-                                  atraso_ms=None, **conexao) -> dict:
+def disparar_clientes_simultaneos(n: int, pedido: dict, url: str = URL_BACKEND,
+                                  timeout: float = TIMEOUT_CLIENTE) -> dict:
     """
-    N clientes TCP (uma thread cada) disparam a mesma pesquisa no mesmo instante (threading.Barrier).
-    Devolve o tempo de cada cliente, o motivo da falha de cada um (None = ok) e o tempo do lote.
+    N clientes HTTP (uma thread cada) disparam a mesma pesquisa no mesmo instante (threading.Barrier).
+    Devolve o tempo de cada cliente, o motivo da falha de cada um (None = ok), se o resultado
+    foi parcial e o tempo do lote.
     """
     barreira = threading.Barrier(n)
-    tempos, falhas = [0.0] * n, [None] * n
+    tempos, falhas, parciais = [0.0] * n, [None] * n, [False] * n
 
-    def cliente(i):
+    def cliente(i: int):
         try:
             barreira.wait(timeout=10)
         except threading.BrokenBarrierError:
             pass
         inicio = time.perf_counter()
         try:
-            resposta = requisitar_agregador(produto, modo, criterio, atraso_ms, **conexao)
-            if resposta.get("status") not in (protocolo.STATUS_SUCESSO, protocolo.STATUS_NAO_ENCONTRADO):
-                falhas[i] = resposta.get("detalhe", resposta.get("status"))
+            parciais[i] = bool(_chamar("POST", url, "/api/consultar", pedido, timeout).get("resultado_parcial"))
         except ErroCliente as exc:
             falhas[i] = str(exc)
         tempos[i] = protocolo.ms_desde(inicio)
@@ -95,7 +89,7 @@ def disparar_clientes_simultaneos(n: int, produto: str, modo: str, criterio: str
         t.start()
     for t in threads:
         t.join()
-    return {"tempos_ms": tempos, "falhas": falhas, "tempo_total_ms": protocolo.ms_desde(inicio)}
+    return {"tempos_ms": tempos, "falhas": falhas, "parciais": parciais, "tempo_total_ms": protocolo.ms_desde(inicio)}
 
 
 # ---------------------------------------------------------------------- apresentação no terminal
@@ -104,14 +98,9 @@ def _moeda(valor) -> str:
 
 
 def exibir_relatorio(resp: dict) -> None:
-    status = resp.get("status")
-    if status in (protocolo.STATUS_ERRO_REQUISICAO, protocolo.STATUS_ERRO_INTERNO):
-        print(f"\n [ERRO] O agregador recusou a pesquisa ({status}): {resp.get('detalhe')}")
-        return
-
     print("\n" + "=" * LARGURA)
     print(f" PESQUISA: '{resp['produto_pesquisado'].upper()}' | MODO: {resp['modo_execucao'].upper()} | "
-          f"ORDENAÇÃO: {resp['criterio_ordenacao'].upper()}")
+          f"ORDENAÇÃO: {resp['criterio_ordenacao'].upper()} | ID: {resp['id_pesquisa']}")
     print(f" Tempo total: {resp['tempo_total_ms']} ms | Lojas que responderam: "
           f"{resp['total_lojas_responderam']}/{resp['total_lojas_consultadas']}")
     print("=" * LARGURA)
@@ -125,7 +114,7 @@ def exibir_relatorio(resp: dict) -> None:
                   f"{_moeda(of['frete']):>11}{_moeda(of['preco_total']):>14}{of['avaliacao']:>6}"
                   f"{of['tempo_loja_ms']:>8}ms")
             print(f"{'':<19}{of['specs']} | garantia {of['garantia_meses']} meses | "
-                  f"score C/B {of['score_custo_beneficio']}")
+                  f"score C/B {of['score_custo_beneficio']} | {of['tentativas']} tentativa(s)")
         menor, melhor = resp["menor_preco"], resp["melhor_custo_beneficio"]
         print("-" * LARGURA)
         print(f" [MENOR PREÇO]            {menor['fonte']} -> {menor['produto']} por {_moeda(menor['preco_total'])}")
@@ -135,20 +124,24 @@ def exibir_relatorio(resp: dict) -> None:
     else:
         print(" [!] Nenhuma oferta encontrada para o produto informado.")
 
+    if resp.get("resultado_parcial"):
+        print(f" [PARCIAL] Resultado com {resp['total_lojas_responderam']}/{resp['total_lojas_consultadas']} lojas; "
+              f"sem resposta de: {', '.join(resp['lojas_indisponiveis'])}")
     for loja in resp["lojas_sem_produto"]:
         print(f" [INFO] {loja}: produto não encontrado no catálogo")
     for falha in resp["ocorrencias_ou_falhas"]:
-        print(f" [ALERTA] {falha.get('fonte')}: {falha.get('status')} ({falha.get('detalhe', '-')})")
+        print(f" [ALERTA] {falha['fonte']}: {falha['status']} após {falha.get('tentativas', 0)} tentativa(s), "
+              f"circuito {falha.get('estado_circuito', '-')} ({falha.get('detalhe', '-')})")
     print("=" * LARGURA)
 
 
-def executar(produto: str, modo: str, criterio: str, atraso_ms=None, **conexao) -> None:
+def executar(produto: str, modo: str, criterio: str, atraso_ms=None, url: str = URL_BACKEND) -> None:
+    r = consultar(produto, modo, criterio, atraso_ms, url)
     if modo != protocolo.MODO_COMPARAR:
-        exibir_relatorio(requisitar_agregador(produto, modo, criterio, atraso_ms, **conexao))
+        exibir_relatorio(r)
         return
-    r = comparar(produto, criterio, atraso_ms, **conexao)
-    for modo in protocolo.MODOS_VALIDOS:  # sequencial e depois concorrente
-        exibir_relatorio(r[modo])
+    for m in protocolo.MODOS_VALIDOS:  # sequencial e depois concorrente
+        exibir_relatorio(r[m])
     if r["speedup"] is not None:
         print(" COMPARATIVO DE DESEMPENHO:")
         print(f"    * Consulta sequencial : {r['sequencial']['tempo_total_ms']} ms")
@@ -157,23 +150,30 @@ def executar(produto: str, modo: str, criterio: str, atraso_ms=None, **conexao) 
         print("=" * LARGURA)
 
 
-def exibir_carga(n: int, produto: str, modo: str, criterio: str, atraso_ms=None, **conexao) -> None:
+def exibir_carga(n: int, produto: str, modo: str, criterio: str, atraso_ms=None, url: str = URL_BACKEND) -> None:
     """N clientes simultâneos fazem a mesma pesquisa; em 'comparar', um lote em cada modo."""
     modos = protocolo.MODOS_VALIDOS if modo == protocolo.MODO_COMPARAR else (modo,)
     print("\n" + "=" * LARGURA)
     print(f" {n} CLIENTES SIMULTÂNEOS | PESQUISA: '{produto.upper()}' | ORDENAÇÃO: {criterio.upper()}")
     for m in modos:
-        r = disparar_clientes_simultaneos(n, produto, m, criterio, atraso_ms, **conexao)
+        r = disparar_clientes_simultaneos(n, montar_pedido(produto, m, criterio, atraso_ms), url)
         tempos, lote = r["tempos_ms"], r["tempo_total_ms"]
         falhas = [f for f in r["falhas"] if f is not None]
         print("-" * LARGURA)
         print(f" MODO: {m.upper()} | Tempo do lote: {lote:.2f} ms | Vazão: {n / (lote / 1000.0):.2f} req/s")
         print(f"    * Tempo por cliente: média {statistics.mean(tempos):.2f} ms | "
               f"mín {min(tempos):.2f} ms | máx {max(tempos):.2f} ms")
-        print(f"    * Falhas: {len(falhas)}/{n}")
+        print(f"    * Falhas: {len(falhas)}/{n} | Resultados parciais: {sum(r['parciais'])}/{n}")
         for motivo in sorted(set(falhas)):
             print(f" [ALERTA] {falhas.count(motivo)} cliente(s): {motivo}")
     print("=" * LARGURA)
+
+
+def exibir_catalogo(url: str = URL_BACKEND) -> None:
+    resp = listar_produtos(url)
+    print("Catálogo disponível: " + " | ".join(resp.get("produtos", [])))
+    for falha in resp.get("ocorrencias_ou_falhas", []):
+        print(f" [ALERTA] {falha.get('fonte')}: {falha.get('status')}")
 
 
 def _numero_de_clientes(texto: str) -> int:
@@ -187,47 +187,9 @@ def _numero_de_clientes(texto: str) -> int:
     return n
 
 
-def exibir_catalogo(**conexao) -> None:
-    resp = listar_produtos(**conexao)
-    print("Catálogo disponível: " + " | ".join(resp.get("produtos", [])))
-    for falha in resp.get("ocorrencias_ou_falhas", []):
-        print(f" [ALERTA] {falha.get('fonte')}: {falha.get('status')}")
-
-
-def _escolher(pergunta: str, opcoes: list, padrao: str) -> str:
-    texto = input(f"{pergunta} [{'/'.join(opcoes)}] (Enter = {padrao}): ").strip().lower()
-    return texto if texto in opcoes else padrao
-
-
-def menu_interativo(**conexao) -> None:
-    print("\n=== AGREGADOR DE PREÇOS DE ELETRÔNICOS (UNIFESSPA - TEMA 6) ===")
-    try:
-        exibir_catalogo(**conexao)
-    except ErroCliente as exc:
-        print(f"[ERRO] {exc}")
-        return
-    modos = [protocolo.MODO_COMPARAR, *protocolo.MODOS_VALIDOS]
-    while True:
-        try:
-            termo = input("\nProduto (ou 'listar' / 'sair'): ").strip()
-            if not termo or termo.lower() == "sair":
-                break
-            if termo.lower() == "listar":
-                exibir_catalogo(**conexao)
-                continue
-            modo = _escolher("Modo", modos, protocolo.MODO_COMPARAR)
-            criterio = _escolher("Ordenar por", list(protocolo.CRITERIOS_VALIDOS), protocolo.CRITERIO_PRECO)
-            executar(termo, modo, criterio, **conexao)
-        except ErroCliente as exc:
-            print(f"[ERRO] {exc}")
-        except (EOFError, KeyboardInterrupt):
-            print()
-            break
-
-
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Cliente do agregador de preços de eletrônicos.")
-    parser.add_argument("produto", nargs="*", help="termo de pesquisa (vazio = menu interativo)")
+    parser = argparse.ArgumentParser(description="Cliente de terminal do agregador de preços (API REST).")
+    parser.add_argument("produto", nargs="*", help="termo de pesquisa (ex.: rtx 4060)")
     parser.add_argument("--modo", default=protocolo.MODO_COMPARAR,
                         choices=[protocolo.MODO_COMPARAR, *protocolo.MODOS_VALIDOS])
     parser.add_argument("--criterio", default=protocolo.CRITERIO_PRECO, choices=protocolo.CRITERIOS_VALIDOS)
@@ -235,22 +197,20 @@ def main(argv=None) -> int:
     parser.add_argument("--clientes", type=_numero_de_clientes, default=None,
                         help=f"dispara N clientes simultâneos (1 a {MAX_CLIENTES_CARGA})")
     parser.add_argument("--listar", action="store_true", help="lista o catálogo e sai")
-    parser.add_argument("--host", default=HOST)
-    parser.add_argument("--porta", type=int, default=PORTA_AGREGADOR)
+    parser.add_argument("--url", default=URL_BACKEND, help=f"endereço do backend (padrão {URL_BACKEND})")
     args = parser.parse_args(argv)
-    if args.clientes and not args.produto:
-        parser.error("--clientes exige o produto (ex.: cliente.py rtx 4060 --clientes 20)")
-    conexao = {"host": args.host, "porta": args.porta}
+    if not args.listar and not args.produto:
+        parser.error("informe o produto (ex.: cliente.py rtx 4060) ou --listar")
+    url = args.url.rstrip("/")
+    produto = " ".join(args.produto)
 
     try:
         if args.listar:
-            exibir_catalogo(**conexao)
-        elif args.produto and args.clientes:
-            exibir_carga(args.clientes, " ".join(args.produto), args.modo, args.criterio, args.atraso, **conexao)
-        elif args.produto:
-            executar(" ".join(args.produto), args.modo, args.criterio, args.atraso, **conexao)
+            exibir_catalogo(url)
+        elif args.clientes:
+            exibir_carga(args.clientes, produto, args.modo, args.criterio, args.atraso, url)
         else:
-            menu_interativo(**conexao)
+            executar(produto, args.modo, args.criterio, args.atraso, url)
     except ErroCliente as exc:
         print(f"[ERRO] {exc}", file=sys.stderr)
         return 1
