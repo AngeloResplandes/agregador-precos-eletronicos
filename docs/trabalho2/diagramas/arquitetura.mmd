@@ -1,14 +1,14 @@
-flowchart LR
+flowchart TB
     subgraph clientes["Clientes"]
-        direction TB
-        web["Navegador<br/>interface Web (Vite + React)"]
+        direction LR
+        web["Navegador<br/>interface Web"]
         cli["cliente.py<br/>terminal"]
         exp["experimentos.py<br/>N clientes em threads"]
     end
 
-    subgraph be["Backend · backend.py · HTTP 127.0.0.1:8080 · ThreadingHTTPServer (1 thread por requisição)"]
+    subgraph be["Backend · backend.py · 127.0.0.1:8080 · 1 thread por requisição"]
         direction TB
-        rotas["Rotas REST /api/...<br/>valida · consolida · ordena"]
+        rotas["Rotas REST /api/... · valida · consolida · ordena"]
         subgraph estrategia["Agregador · 1 ClienteLoja por loja"]
             direction LR
             seq["Sequencial<br/>laço for"]
@@ -17,33 +17,39 @@ flowchart LR
         subgraph tolerancia["Tolerância a falhas (por loja)"]
             direction LR
             cb["Circuit breaker<br/>3 falhas → aberto 10 s"]
-            rt["Retry<br/>até 3 tentativas · 100/200 ms"]
+            rt["Retry só p/ transitórias<br/>(conexão, 503)<br/>até 3 · 100/200 ms"]
             to["Timeout<br/>2,5 s por tentativa"]
+            cb --> rt --> to
         end
-        logs[("resultados/<br/>log_pesquisas.csv<br/>log_eventos.csv")]
-        rotas --> estrategia --> cb --> rt --> to
+        subgraph apoio["Apoio"]
+            direction LR
+            amb["Controle de processos<br/>iniciar_servicos.Ambiente"]
+            logs[("resultados/<br/>log_pesquisas.csv · log_eventos.csv")]
+        end
+        rotas --> estrategia --> cb
         rotas -- "Lock" --> logs
-        rt -- "Lock" --> logs
     end
 
-    subgraph lojas["Serviços independentes · loja_server.py (1 processo cada) · simulador de falhas"]
-        direction TB
+    subgraph lojas["Serviços independentes · loja_server.py · 1 processo cada"]
+        direction LR
         l1["KabumSim<br/>:9001"]
         l2["PichauSim<br/>:9002"]
         l3["TerabyteSim<br/>:9003"]
         l4["MagaluTechSim<br/>:9004"]
+        dados[("dados/lojas/*.json<br/>catálogos simulados")]
     end
 
-    dados[("dados/lojas/*.json<br/>catálogos simulados")]
 
     web & cli & exp -- "HTTP · JSON<br/>POST /api/consultar" --> rotas
-    to -- "HTTP · JSON<br/>GET /api/produtos?nome=" --> l1 & l2 & l3 & l4
-    rotas -. "PUT /api/simulacao<br/>(atraso · 503 · intermitente)" .-> lojas
-    l1 & l2 & l3 & l4 -.-> dados
+    to -- "HTTP · JSON<br/>GET /api/produtos?nome=" --> l2
+    rotas -. "PUT /api/simulacao<br/>(atraso · 503 · intermitente)" .-> l3
+    rotas -. "derrubar / subir" .-> amb
+    amb -. "inicia / encerra processos" .-> l4
+    l4 -.-> dados
 
     classDef proc fill:#ffffff,stroke:#52514e,color:#0b0b0b
     classDef destaque fill:#fdf0ea,stroke:#eb6834,color:#0b0b0b
     classDef loja fill:#eef4fc,stroke:#2a78d6,color:#0b0b0b
-    class web,cli,exp,rotas,seq,cb,rt,to proc
+    class web,cli,exp,rotas,seq,cb,rt,to,amb proc
     class conc destaque
     class l1,l2,l3,l4 loja

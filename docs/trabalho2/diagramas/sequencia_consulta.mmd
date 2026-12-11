@@ -25,7 +25,7 @@ sequenceDiagram
         Note over B,M: circuito fechado: a chamada é permitida
         B->>+M: GET /api/produtos?nome=rtx+4060 (tentativa 1)
         M-->>-B: 503 {"status":"indisponivel"}
-        Note over B: falha transitória: espera 100 ms
+        Note over B: 503 é transitório e é repetido<br/>(timeout, resposta inválida e 4xx não são)<br/>espera 100 ms
         B->>+M: tentativa 2
         M-->>-B: 503
         Note over B: espera 200 ms
