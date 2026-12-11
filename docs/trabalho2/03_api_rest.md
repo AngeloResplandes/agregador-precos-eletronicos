@@ -132,7 +132,7 @@ O backend serve a API abaixo e, para qualquer `GET` fora de `/api/`, os arquivos
 | `POST /api/lojas/<nome>/subir` | — | Sobe o processo da loja. Mesmos códigos; 409 se já está no ar; 500 se não foi possível subir. |
 | `PUT /api/lojas/<nome>/simulacao` | corpo da seção 2.2 | Repassa a configuração à loja (`PUT /api/simulacao` nela). 200 com `{nome, simulacao}`; 400 inválido; 404 loja desconhecida; 502 se a loja não responde. **Funciona também com `--externo`.** |
 | `GET /api/circuitos` | — | 200 com `circuitos`: estado do circuit breaker de cada loja. |
-| `GET /api/produtos` | — | 200 com a união ordenada das chaves dos catálogos e as falhas das lojas. |
+| `GET /api/produtos` | — | 200 com a união ordenada das chaves dos catálogos e as falhas das lojas. Faz **uma** tentativa por loja, sem retry, e não alimenta o circuit breaker; uma loja cujo circuito não está `fechado` não é chamada e aparece em `ocorrencias_ou_falhas` com `circuito_aberto`. |
 | `POST /api/consultar` | `produto` (obrigatório); `modo`: `sequencial`, `concorrente` (padrão) ou `comparar`; `criterio`: `preco` (padrão) ou `custo_beneficio`; `atraso_ms` (opcional, inteiro 0–10000) | 200 com a resposta consolidada (seção 4); em `comparar`, `{status, modo_execucao, sequencial, concorrente, speedup}`; 400 se inválido. |
 | `POST /api/carga` | `clientes` (1–50) mais os campos de `/api/consultar`, exceto `comparar` | 200 com estatísticas do lote: `tempo_total_ms`, `vazao_req_s`, `p95_ms`, `falhas`, `resultados_parciais`, `tempos_ms`. |
 | `GET /api/experimentos` | — | 200 com as tabelas `exp*.csv` e a lista de gráficos de `backend/resultados/`. |

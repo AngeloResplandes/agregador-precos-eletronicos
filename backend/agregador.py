@@ -3,11 +3,12 @@
 """
 Módulo: agregador.py (Consulta às lojas com tolerância a falhas e consolidação das ofertas)
 
-Usado pelo backend (backend.py). Para cada loja há um ClienteLoja que aplica, nesta ordem:
+Usado pelo backend (backend.py). Para cada loja há um ClienteLoja que aplica, nesta ordem (pesquisas):
   1. circuit breaker: com o circuito aberto, a loja nem é chamada (status circuito_aberto);
   2. timeout de TIMEOUT_LOJA por tentativa;
   3. retry das falhas transitórias (conexão recusada/encerrada, HTTP 503), com backoff;
   4. registro de cada tentativa em log_eventos.csv.
+A listagem do catálogo faz uma tentativa só, sem retry, e não alimenta o circuit breaker.
 As lojas são consultadas em modo sequencial (uma após a outra) ou concorrente (uma thread
 por loja). Uma loja com falha nunca derruba a pesquisa: o resultado sai com as demais e
 é marcado como parcial.
@@ -120,14 +121,19 @@ class ClienteLoja:
             self.log.warning("%s: %s (tentativa %s, circuito %s) %s", self.nome, status, tentativa, estado,
                              resposta.get("detalhe", ""))
 
+    def _bloqueada(self, operacao: str, id_pesquisa: str, inicio: float, detalhe: str) -> dict:
+        """Resposta de uma loja que não foi chamada por causa do circuit breaker."""
+        resposta = self._falha(protocolo.STATUS_CIRCUITO_ABERTO, detalhe)
+        self._registrar(id_pesquisa, operacao, 0, resposta, None, 0.0)
+        resposta.update(tempo_loja_ms=protocolo.ms_desde(inicio), tentativas=0, estado_circuito=self.disjuntor.estado)
+        return resposta
+
     def chamar(self, operacao: str, caminho: str, id_pesquisa: str) -> dict:
+        """Chamada de uma pesquisa: circuit breaker + retry; o resultado alimenta o circuito."""
         inicio = time.perf_counter()
         ficha = self.disjuntor.permitir()
         if ficha is None:
-            resposta = self._falha(protocolo.STATUS_CIRCUITO_ABERTO, "circuit breaker aberto: a loja não foi chamada")
-            self._registrar(id_pesquisa, operacao, 0, resposta, None, 0.0)
-            resposta.update(tempo_loja_ms=protocolo.ms_desde(inicio), tentativas=0, estado_circuito=self.disjuntor.estado)
-            return resposta
+            return self._bloqueada(operacao, id_pesquisa, inicio, "circuit breaker aberto: a loja não foi chamada")
 
         def tentar(n: int) -> Tentativa:
             t0 = time.perf_counter()
@@ -146,6 +152,24 @@ class ClienteLoja:
         else:  # respondeu (inclusive 4xx e "não encontrado"): a loja está viva
             self.disjuntor.registrar_sucesso(ficha)
         resposta.update(tempo_loja_ms=protocolo.ms_desde(inicio), tentativas=n, estado_circuito=self.disjuntor.estado)
+        return resposta
+
+    def chamar_sem_disjuntor(self, operacao: str, caminho: str, id_pesquisa: str) -> dict:
+        """Chamada auxiliar (listagem do catálogo): uma tentativa, sem retry e sem alimentar o circuito.
+
+        Com o circuito fechado, faz uma tentativa e não registra o resultado no disjuntor. Fora do
+        fechado, não chama a loja. Nunca usa `permitir()`: tomar a ficha da sonda do meio-aberto
+        sem devolver o resultado deixaria o circuito preso no meio-aberto."""
+        inicio = time.perf_counter()
+        estado = self.disjuntor.estado
+        if estado != FECHADO:
+            return self._bloqueada(operacao, id_pesquisa, inicio,
+                                   f"circuit breaker {estado}: a listagem não chama a loja")
+        tentativa = self._tentar(operacao, caminho)
+        tempo_ms = protocolo.ms_desde(inicio)
+        self._registrar(id_pesquisa, operacao, 1, tentativa.resposta, tentativa.codigo_http, tempo_ms)
+        resposta = tentativa.resposta
+        resposta.update(tempo_loja_ms=tempo_ms, tentativas=1, estado_circuito=self.disjuntor.estado)
         return resposta
 
 
@@ -177,14 +201,18 @@ class Agregador:
                                 "resultado": f"circuito_{novo}", "detalhe": f"{anterior} -> {novo}: {motivo}",
                                 "estado_circuito": novo, "disponivel": novo == FECHADO})
 
-    def consultar_todas(self, operacao: str, caminho: str, modo: str, id_pesquisa: str) -> list:
-        """Consulta todas as lojas no modo indicado; preserva a ordem do cadastro."""
+    def consultar_todas(self, operacao: str, caminho: str, modo: str, id_pesquisa: str,
+                        com_disjuntor: bool = True) -> list:
+        """Consulta todas as lojas no modo indicado; preserva a ordem do cadastro.
+
+        com_disjuntor=False: uma tentativa por loja, sem retry e sem alimentar o circuito (listagem)."""
         resultados = [None] * len(self.clientes)
 
         def tarefa(indice: int, cliente: ClienteLoja):  # cada thread grava só no seu índice: dispensa lock
             inicio = time.perf_counter()
+            chamar = cliente.chamar if com_disjuntor else cliente.chamar_sem_disjuntor
             try:
-                resultados[indice] = cliente.chamar(operacao, caminho, id_pesquisa)
+                resultados[indice] = chamar(operacao, caminho, id_pesquisa)
             except Exception as exc:  # defeito de uma loja vira falha dela, nunca da pesquisa inteira
                 self.log.exception("defeito inesperado ao consultar %s", cliente.nome)
                 resposta = cliente._falha(protocolo.STATUS_ERRO_COMUNICACAO, f"erro inesperado: {type(exc).__name__}")
@@ -265,9 +293,12 @@ class Agregador:
         return resposta
 
     def listar_produtos(self) -> dict:
-        """União ordenada das chaves dos catálogos (lojas consultadas em paralelo, sem latência)."""
+        """União ordenada das chaves dos catálogos (lojas consultadas em paralelo, sem latência).
+
+        Só as pesquisas alimentam o circuit breaker: a listagem (chamada a cada carga da interface) faz
+        uma tentativa por loja, sem retry, não conta para o circuito e pula a loja com o circuito não fechado."""
         resultados = self.consultar_todas(protocolo.OP_LISTAR_PRODUTOS, "/api/catalogo?atraso_ms=0",
-                                          protocolo.MODO_CONCORRENTE, uuid.uuid4().hex[:8])
+                                          protocolo.MODO_CONCORRENTE, uuid.uuid4().hex[:8], com_disjuntor=False)
         ok = [r for r in resultados if r["status"] == protocolo.STATUS_SUCESSO]
         return {"status": protocolo.STATUS_SUCESSO,
                 "produtos": sorted({p["chave"] for r in ok for p in r["produtos"]}),

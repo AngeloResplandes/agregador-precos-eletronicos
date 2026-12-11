@@ -41,7 +41,7 @@ RETRY_INTERVALO_S = 0.1  # espera antes da 2ª tentativa
 RETRY_FATOR = 2.0  # backoff exponencial: 100 ms, 200 ms
 
 # Circuit breaker (um por loja)
-CB_LIMITE_FALHAS = 3  # consultas seguidas com falha que abrem o circuito
+CB_LIMITE_FALHAS = 3  # pesquisas seguidas com falha que abrem o circuito (a listagem do catálogo não conta)
 CB_TEMPO_ABERTO_S = 10.0  # tempo bloqueado antes de liberar uma sonda (meio-aberto)
 
 # Limites de entrada

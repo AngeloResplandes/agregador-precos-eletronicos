@@ -16,7 +16,7 @@ from agregador import calcular_score_custo_beneficio, validar_resposta_loja
 from apoio import (AmbienteTeste, Relogio, ServidorQueDerruba, ServidorRespostaFixa, criar_agregador,
                    porta_livre)
 from config import LOJAS
-from resiliencia import ABERTO, FECHADO
+from resiliencia import ABERTO, FECHADO, MEIO_ABERTO
 
 SEQ, CONC = protocolo.MODO_SEQUENCIAL, protocolo.MODO_CONCORRENTE
 MAGALU = "MagaluTechSim"
@@ -240,6 +240,41 @@ class TestCircuitBreaker(unittest.TestCase):
         self.amb.simular(MAGALU, modo="normal")
         self.relogio.avancar(5)
         r = self.agregador.executar_busca("ssd")  # nova sonda liberada: o circuito não ficou preso
+        self.assertIsNone(falha_de(r))
+        self.assertEqual(r["estado_circuitos"][MAGALU], FECHADO)
+
+    def falhas_de(self, nome: str = MAGALU) -> tuple:
+        circuito = next(c for c in self.agregador.circuitos() if c["nome"] == nome)
+        return circuito["estado"], circuito["falhas_consecutivas"]
+
+    def test_listagem_nao_alimenta_o_circuito(self):
+        self.amb.simular(MAGALU, modo="indisponivel")
+        for _ in range(5):
+            r = self.agregador.listar_produtos()
+            falha = falha_de(r)
+            self.assertEqual((falha["status"], falha["tentativas"]), (protocolo.STATUS_INDISPONIVEL, 1))
+        self.assertEqual(self.falhas_de(), (FECHADO, 0))
+
+    def test_listagem_faz_uma_tentativa_sem_retry(self):
+        self.amb.simular(MAGALU, modo="intermitente", falhas=2)
+        self.assertEqual(falha_de(self.agregador.listar_produtos())["tentativas"], 1)
+        self.assertEqual(self.amb.loja(MAGALU).simulador.estado()["falhas_restantes"], 1)  # só 1 falha gasta
+        self.assertEqual(self.falhas_de(), (FECHADO, 0))
+
+    def test_listagem_com_circuito_aberto_nao_chama_a_loja(self):
+        self.abrir()
+        cliente = self.agregador.clientes[3]
+        for avanco, estado in ((0, ABERTO), (5, MEIO_ABERTO)):
+            with self.subTest(estado=estado):
+                self.relogio.avancar(avanco)
+                antes = cliente.disjuntor.resumo()
+                with mock.patch.object(cliente, "_tentar") as tentar:
+                    falha = falha_de(self.agregador.listar_produtos())
+                tentar.assert_not_called()
+                self.assertEqual((falha["status"], falha["tentativas"]), (protocolo.STATUS_CIRCUITO_ABERTO, 0))
+                self.assertEqual(cliente.disjuntor.resumo(), antes)
+        self.amb.simular(MAGALU, modo="normal")
+        r = self.agregador.executar_busca("ssd")  # a ficha da sonda continua livre para a pesquisa
         self.assertIsNone(falha_de(r))
         self.assertEqual(r["estado_circuitos"][MAGALU], FECHADO)
 
