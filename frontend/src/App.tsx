@@ -4,10 +4,12 @@ import { Carga } from './telas/Carga'
 import { Experimentos } from './telas/Experimentos'
 import { Lojas } from './telas/Lojas'
 import { Pesquisa } from './telas/Pesquisa'
+import { Registro } from './telas/Registro'
 
 const ABAS = [
   { id: 'pesquisa', rotulo: 'Pesquisa' },
   { id: 'lojas', rotulo: 'Lojas e falhas' },
+  { id: 'registro', rotulo: 'Registro de falhas' },
   { id: 'carga', rotulo: 'Teste de carga' },
   { id: 'experimentos', rotulo: 'Experimentos e log' },
 ]
@@ -134,6 +136,7 @@ export default function App() {
   const paineis: Record<string, ReactNode> = {
     pesquisa: <Pesquisa />,
     lojas: <Lojas status={status} />,
+    registro: <Registro ativa={aba === 'registro'} />,
     carga: <Carga />,
     experimentos: <Experimentos ativa={aba === 'experimentos'} />,
   }

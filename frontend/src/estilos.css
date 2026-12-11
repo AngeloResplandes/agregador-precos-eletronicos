@@ -1032,6 +1032,31 @@ a {
   color: var(--sobre-escuro);
 }
 
+.tabela tr.falha {
+  background: var(--laranja-claro);
+}
+
+.tabela tr.transicao {
+  background: var(--azul-claro);
+  font-weight: 600;
+}
+
+.opcao {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--tinta);
+  cursor: pointer;
+}
+
+.opcao input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--azul);
+}
+
 /* ---------------------------------------------------------------- telas estreitas (até 640 px) */
 @media (max-width: 640px) {
   :root {
