@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Módulo: iniciar_servicos.py (Sobe as 4 lojas e o agregador como processos independentes)
+Módulo: iniciar_servicos.py (Sobe as 4 lojas REST como processos independentes e controla falhas)
 
-Uso (demonstração):
+Uso (lojas sem o backend; o backend.py sozinho já sobe as lojas):
     python iniciar_servicos.py [--latencias 100,200,300,400]
-Depois, em outro terminal: python cliente.py   (Ctrl+C encerra todos os processos)
+    (em outro terminal: python backend.py --externo)
 
-Com o ambiente no ar, este terminal aceita comandos (Exp. 5 - indisponibilidade de serviço):
-    derrubar <loja>   encerra o processo da loja (ex.: derrubar MagaluTechSim)
-    subir <loja>      sobe a loja de novo, com a latência original
-    status            mostra quais lojas estão no ar
+Com o ambiente no ar, este terminal aceita comandos (simulação de falhas, seção 7 do enunciado):
+    derrubar <loja>                    encerra o processo da loja (porta fechada)
+    subir <loja>                       sobe a loja de novo, com a latência original
+    simular <loja> normal              recuperação
+    simular <loja> atraso <ms>         latência artificial extra
+    simular <loja> indisponivel        HTTP 503 em todas as consultas
+    simular <loja> intermitente <n>    HTTP 503 nas n próximas consultas
+    status                             processo, disponibilidade e simulação de cada loja
 """
 import argparse
 import os
@@ -20,8 +24,13 @@ import subprocess
 import sys
 import time
 
-import protocolo
-from config import DIRETORIO_BASE, HOST, LOJAS, PORTA_AGREGADOR
+from cliente_http import ErroTransporte, ping, requisitar_json, saude, url_base
+from config import DIRETORIO_BASE, LOJAS, TIMEOUT_CONTROLE
+from simulacao import MODO_ATRASO, MODO_INDISPONIVEL, MODO_INTERMITENTE, MODO_NORMAL
+
+USO_SIMULAR = "uso: simular <loja> normal | atraso <ms> | indisponivel | intermitente <n>"
+AJUDA_CONSOLE = ("Comandos: derrubar <loja> | subir <loja> | simular <loja> normal|atraso <ms>|indisponivel|"
+                 "intermitente <n> | status | ajuda   (Ctrl+C encerra tudo)")
 
 
 def porta_em_uso(host: str, porta: int) -> bool:
@@ -53,32 +62,65 @@ def tratar_sinais_de_encerramento() -> None:
 
 
 def aguardar_servico(host: str, porta: int, prazo_s: float = 10.0, processo=None) -> bool:
-    """Envia 'ping' até o serviço responder, o prazo acabar ou o processo morrer."""
+    """Consulta GET /api/saude até o serviço responder, o prazo acabar ou o processo morrer."""
     limite = time.monotonic() + prazo_s
+    base = url_base(host, porta)
     while time.monotonic() < limite and (processo is None or processo.poll() is None):
-        if protocolo.ping(host, porta):
+        if ping(base):
             return True
         time.sleep(0.1)
     return False
 
 
-class Ambiente:
-    """Conjunto de processos (lojas + agregador) usado na demo, no gateway e nos experimentos."""
+def simular_loja(loja: dict, config: dict) -> dict:
+    """PUT /api/simulacao na loja. Devolve o estado novo ou lança RuntimeError com o motivo."""
+    try:
+        codigo, corpo = requisitar_json("PUT", url_base(loja["host"], loja["porta"]) + "/api/simulacao", config,
+                                        timeout=TIMEOUT_CONTROLE)
+    except ErroTransporte as exc:
+        raise RuntimeError(f"{loja['nome']} não respondeu: {exc}") from None
+    if codigo != 200:
+        raise RuntimeError(corpo.get("detalhe", f"HTTP {codigo}"))
+    return corpo["simulacao"]
 
-    def __init__(self, latencias=None, timeout_loja=None, saida=None, sem_log=False, lojas=None):
-        self.config_lojas = lojas if lojas is not None else LOJAS
-        self.latencias = latencias or [loja["latencia_ms"] for loja in self.config_lojas]
-        self.timeout_loja = timeout_loja
+
+def interpretar_simulacao(args: list) -> dict:
+    """['atraso', '3000'] -> {'modo': 'atraso', 'atraso_ms': 3000}; ValueError com a mensagem de uso."""
+    if not args:
+        raise ValueError(USO_SIMULAR)
+    modo = args[0].lower()
+    if modo in (MODO_NORMAL, MODO_INDISPONIVEL) and len(args) == 1:
+        return {"modo": modo}
+    if modo in (MODO_ATRASO, MODO_INTERMITENTE) and len(args) == 2 and args[1].isascii() and args[1].isdigit():
+        return {"modo": modo, ("atraso_ms" if modo == MODO_ATRASO else "falhas"): int(args[1])}
+    raise ValueError(USO_SIMULAR)
+
+
+def texto_simulacao(estado: dict) -> str:
+    modo = estado.get("modo")
+    if modo == MODO_ATRASO:
+        return f"atraso de {estado.get('atraso_ms')} ms"
+    if modo == MODO_INTERMITENTE:
+        return f"intermitente, {estado.get('falhas_restantes')} falhas restantes"
+    return str(modo)
+
+
+class Ambiente:
+    """Processos das lojas (e, se pedido, do backend) usados na demo, no backend e nos experimentos."""
+
+    def __init__(self, latencias=None, saida=None, lojas=None):
+        self.config_lojas = list(lojas if lojas is not None else LOJAS)
+        self.latencias = list(latencias or [loja["latencia_ms"] for loja in self.config_lojas])
         self.saida = saida  # None = herda o terminal; subprocess.DEVNULL = silencioso
-        self.sem_log = sem_log
         self.lojas = {}  # nome -> Popen
+        self.backend = None
         self._processos = []  # todo processo criado, para um Ctrl+C durante a subida também encerrá-lo
 
     def _iniciar(self, nome: str, host: str, porta: int, script: str, *args):
         """Sobe um serviço e só o considera pronto se ESTE processo responder na porta."""
         if porta_em_uso(host, porta):
             raise RuntimeError(f"a porta {porta} já está em uso; não é possível subir {nome} "
-                               "(há um iniciar_servicos.py ou outro serviço ainda aberto?)")
+                               "(há um backend.py ou iniciar_servicos.py ainda aberto?)")
         processo = subprocess.Popen([sys.executable, os.path.join(DIRETORIO_BASE, script), *map(str, args)],
                                     stdout=self.saida, stderr=self.saida, cwd=DIRETORIO_BASE)
         self._processos.append(processo)
@@ -90,17 +132,13 @@ class Ambiente:
 
     def subir_loja(self, loja: dict, latencia_ms: int) -> None:
         self.lojas[loja["nome"]] = self._iniciar(f"a loja {loja['nome']}", loja["host"], loja["porta"],
-                                                 "loja_server.py", loja["nome"], loja["porta"], latencia_ms)
+                                                 "loja_server.py", loja["nome"], loja["porta"], latencia_ms,
+                                                 "--host", loja["host"])
 
-    def subir(self, com_agregador: bool = True) -> "Ambiente":
+    def subir(self) -> "Ambiente":
         try:
             for loja, latencia in zip(self.config_lojas, self.latencias):
                 self.subir_loja(loja, latencia)
-            if com_agregador:
-                args = [] if self.timeout_loja is None else ["--timeout-loja", self.timeout_loja]
-                if self.sem_log:
-                    args.append("--sem-log")
-                self._iniciar("o agregador", HOST, PORTA_AGREGADOR, "agregador.py", *args)
         except BaseException:
             self.encerrar()  # não deixa processos já iniciados ocupando as portas
             raise
@@ -133,11 +171,16 @@ class Ambiente:
         self.encerrar()
 
 
-AJUDA_CONSOLE = ("Comandos: derrubar <loja> | subir <loja> | status | ajuda   (Ctrl+C encerra tudo)")
+def descrever_loja(loja: dict) -> str:
+    codigo, corpo = saude(url_base(loja["host"], loja["porta"]), timeout=TIMEOUT_CONTROLE)
+    if codigo is None:
+        return f"  {loja['nome']}: processo parado (porta {loja['porta']})"
+    situacao = "no ar" if codigo == 200 else "indisponível (503)"
+    return f"  {loja['nome']}: {situacao} | simulação: {texto_simulacao(corpo.get('simulacao', {}))} (porta {loja['porta']})"
 
 
 def executar_comando(ambiente: Ambiente, linha: str) -> str:
-    """Interpreta um comando do console do iniciar_servicos.py e devolve a mensagem para o terminal."""
+    """Interpreta um comando do console e devolve a mensagem para o terminal."""
     partes = linha.split()
     if not partes:
         return ""
@@ -145,21 +188,29 @@ def executar_comando(ambiente: Ambiente, linha: str) -> str:
     if comando == "ajuda":
         return AJUDA_CONSOLE
     if comando == "status":
-        return "\n".join(f"  {loja['nome']}: {'no ar' if ambiente.loja_ativa(loja['nome']) else 'fora do ar'} "
-                         f"(porta {loja['porta']})" for loja in ambiente.config_lojas)
-    if comando not in ("derrubar", "subir"):
+        return "\n".join(descrever_loja(loja) for loja in ambiente.config_lojas)
+    if comando not in ("derrubar", "subir", "simular"):
         return f"[!] comando desconhecido: '{comando}'. {AJUDA_CONSOLE}"
+    if not argumentos:
+        return f"[!] {USO_SIMULAR}" if comando == "simular" else f"[!] uso: {comando} <loja>"
+    indice = next((i for i, loja in enumerate(ambiente.config_lojas)
+                   if loja["nome"].lower() == argumentos[0].lower()), None)
+    if indice is None:
+        nomes = ", ".join(loja["nome"] for loja in ambiente.config_lojas)
+        return f"[!] loja desconhecida: '{argumentos[0]}'. Lojas: {nomes}"
+    loja = ambiente.config_lojas[indice]
+    if comando == "simular":
+        try:
+            estado = simular_loja(loja, interpretar_simulacao(argumentos[1:]))
+        except (ValueError, RuntimeError) as exc:
+            return f"[!] {exc}"
+        return f"[OK] {loja['nome']}: simulação {estado['modo']} ({texto_simulacao(estado)})"
     if len(argumentos) != 1:
         return f"[!] uso: {comando} <loja>"
-    nomes = {loja["nome"].lower(): i for i, loja in enumerate(ambiente.config_lojas)}
-    indice = nomes.get(argumentos[0].lower())
-    if indice is None:
-        return f"[!] loja desconhecida: '{argumentos[0]}'. Lojas: {', '.join(l['nome'] for l in ambiente.config_lojas)}"
-    loja = ambiente.config_lojas[indice]
     ativa = ambiente.loja_ativa(loja["nome"])
     if comando == "derrubar":
         if not ativa:
-            return f"[!] {loja['nome']} já está fora do ar"
+            return f"[!] {loja['nome']} já está com o processo parado"
         ambiente.derrubar_loja(loja["nome"])
         return f"[OK] {loja['nome']} derrubada (porta {loja['porta']} fechada)"
     if ativa:
@@ -184,20 +235,19 @@ def console(ambiente: Ambiente) -> None:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Sobe as 4 lojas e o agregador.")
+    parser = argparse.ArgumentParser(description="Sobe as 4 lojas REST como processos independentes.")
     parser.add_argument("--latencias", type=ler_latencias, help="latências em ms (ex.: 100,200,300,400)")
-    parser.add_argument("--timeout-loja", type=float, default=None)
     args = parser.parse_args(argv)
 
     tratar_sinais_de_encerramento()
-    ambiente = Ambiente(args.latencias, args.timeout_loja)
+    ambiente = Ambiente(args.latencias)
     try:
         ambiente.subir()
-        print("\n[OK] Ambiente pronto. Em outro terminal execute: python cliente.py")
+        print("\n[OK] 4 lojas REST no ar. Em outro terminal: python3 backend.py --externo")
         print(f"     {AJUDA_CONSOLE}\n", flush=True)
         console(ambiente)
     except KeyboardInterrupt:
-        print("\n[!] Encerrando ambiente...")
+        print("\n[!] Encerrando lojas...")
     except RuntimeError as exc:
         print(f"[ERRO] {exc}", file=sys.stderr)
         return 1
