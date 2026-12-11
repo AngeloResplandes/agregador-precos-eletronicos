@@ -3,8 +3,10 @@
 """
 Módulo: test_cliente_http.py (Cliente HTTP: respostas, timeouts e falhas de conexão)
 """
+import os
 import time
 import unittest
+from unittest import mock
 
 import protocolo
 from apoio import ServidorRespostaFixa, porta_livre
@@ -74,6 +76,25 @@ class TestClienteHTTP(unittest.TestCase):
         desligada = url_base(HOST, porta_livre())
         self.assertFalse(ping(desligada))
         self.assertEqual(saude(desligada), (None, None))
+
+    def test_503_sem_json_continua_sendo_503(self):
+        bruto = b"HTTP/1.0 503 Service Unavailable\r\nContent-Type: text/html\r\n\r\n<html>x</html>"
+        self.assertEqual(requisitar_json("GET", self.falso(bruto) + "/x", timeout=2), (503, {}))
+
+    def test_503_com_corpo_cortado_continua_sendo_503(self):
+        bruto = b"HTTP/1.0 503 Service Unavailable\r\nContent-Length: 100\r\n\r\nabc"
+        self.assertEqual(requisitar_json("GET", self.falso(bruto) + "/x", timeout=2), (503, {}))
+
+    def test_200_sem_json_continua_invalido(self):
+        bruto = b"HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n<html>x</html>"
+        with self.assertRaises(RespostaInvalida) as ctx:
+            requisitar_json("GET", self.falso(bruto) + "/x", timeout=2)
+        self.assertFalse(ctx.exception.transitorio)
+
+    def test_proxy_do_ambiente_e_ignorado(self):
+        ambiente = {"http_proxy": "http://127.0.0.1:1", "HTTP_PROXY": "http://127.0.0.1:1"}
+        with mock.patch.dict(os.environ, ambiente):
+            self.assertEqual(requisitar_json("GET", self.base + "/api/saude"), (200, {"status": "sucesso"}))
 
 
 if __name__ == "__main__":

@@ -43,18 +43,27 @@ def url_base(host: str, porta: int) -> str:
     return f"http://{host}:{porta}"
 
 
-def _decodificar(bruto: bytes) -> dict:
+def _decodificar(bruto: bytes, codigo: int) -> dict:
+    # Em 4xx/5xx, o corpo não-JSON não é erro: quem decide é o código (ex.: 503 de um proxy com HTML).
     try:
         corpo = json.loads(bruto.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        if codigo >= 400:
+            return {}
         raise RespostaInvalida(f"JSON inválido: {exc}") from None
-    if not isinstance(corpo, dict):
-        raise RespostaInvalida("a resposta deve ser um objeto JSON")
-    return corpo
+    if isinstance(corpo, dict):
+        return corpo
+    if codigo >= 400:
+        return {}
+    raise RespostaInvalida("a resposta deve ser um objeto JSON")
 
 
 def requisitar_json(metodo: str, url: str, corpo=None, timeout: float = TIMEOUT_LOJA) -> tuple:
-    """Uma requisição HTTP com corpo e resposta JSON. Devolve (código, dict); 4xx/5xx não são exceção."""
+    """Uma requisição HTTP com corpo e resposta JSON. Devolve (código, dict); 4xx/5xx não são exceção.
+
+    Conexão encerrada sem resposta é tratada como transitória (ErroConexao). Por isso o retry só deve
+    repetir operações idempotentes (GET); quem altera estado (PUT/POST) não deve ser repetido automaticamente.
+    """
     dados = None if corpo is None else json.dumps(corpo, ensure_ascii=False).encode("utf-8")
     pedido = urllib.request.Request(url, data=dados, method=metodo,
                                     headers={"Content-Type": "application/json", "Accept": "application/json"})
@@ -62,9 +71,13 @@ def requisitar_json(metodo: str, url: str, corpo=None, timeout: float = TIMEOUT_
         try:
             with _ABRIDOR.open(pedido, timeout=timeout) as resposta:
                 codigo, bruto = resposta.status, resposta.read()
-        except urllib.error.HTTPError as exc:  # 4xx/5xx: a resposta existe e tem corpo
+        except urllib.error.HTTPError as exc:  # 4xx/5xx: a resposta existe; o código já foi recebido
             with exc:
-                codigo, bruto = exc.code, exc.read()
+                codigo = exc.code
+                try:
+                    bruto = exc.read()
+                except http.client.HTTPException:  # corpo cortado: o código vale mesmo assim
+                    bruto = b""
     except TimeoutError:
         raise ErroTimeout(f"sem resposta em {timeout:g} s") from None
     except urllib.error.URLError as exc:  # falha ao conectar (recusada, inalcançável, timeout na conexão)
@@ -77,7 +90,7 @@ def requisitar_json(metodo: str, url: str, corpo=None, timeout: float = TIMEOUT_
         raise RespostaInvalida(f"resposta HTTP inválida: {type(exc).__name__}") from None
     except OSError as exc:
         raise ErroConexao(f"{type(exc).__name__}: {exc}") from None
-    return codigo, _decodificar(bruto)
+    return codigo, _decodificar(bruto, codigo)
 
 
 def saude(base: str, timeout: float = TIMEOUT_PING) -> tuple:
