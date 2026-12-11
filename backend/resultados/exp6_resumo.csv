@@ -1,0 +1,5 @@
+fase,pesquisas,ofertas,resultado_parcial,status_loja_alvo,estado_circuito,tempo_ate_voltar_s,backend_reiniciado
+1) loja no ar,5,4,0/5,sucesso,fechado,,não
+2) loja fora do ar,5,3,5/5,erro_comunicacao,aberto,,não
+"3) processo de volta, aguardando",14,3,13/14,circuito_aberto,aberto,8.81,não
+4) recuperada,5,4,0/5,sucesso,fechado,,não

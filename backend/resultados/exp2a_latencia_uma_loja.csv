@@ -1,0 +1,15 @@
+atraso_extra_ms,modo,n,media_ms,desvio_ms,min_ms,max_ms,tempo_loja_alvo_ms,status_loja_alvo,ofertas_media
+0,sequencial,5,624.86,2.75,622.57,629.21,157.23,sucesso,4
+0,concorrente,5,157.5,1.07,156.47,158.91,154.62,sucesso,4
+250,sequencial,5,879.55,3.04,875.33,882.29,409.35,sucesso,4
+250,concorrente,5,411.91,1.71,408.94,413.25,411.14,sucesso,4
+500,sequencial,5,1127.14,5.25,1120.82,1132.5,657.98,sucesso,4
+500,concorrente,5,658.96,2.35,656.9,663.02,658.2,sucesso,4
+1000,sequencial,5,1626.98,4.31,1622.64,1633.42,1159.16,sucesso,4
+1000,concorrente,5,1161.07,2.18,1158.29,1163.38,1160.27,sucesso,4
+2000,sequencial,5,2630.39,4.43,2624.1,2635.1,2160.78,sucesso,4
+2000,concorrente,5,2161.95,1.14,2160.17,2163.34,2161.23,sucesso,4
+3000,sequencial,5,2971.91,3.92,2965.0,2974.77,2502.66,timeout,3
+3000,concorrente,5,2503.33,0.26,2502.97,2503.66,2502.62,timeout,3
+5000,sequencial,5,2971.88,4.22,2965.57,2975.83,2502.79,timeout,3
+5000,concorrente,5,2502.95,0.56,2502.36,2503.6,2502.23,timeout,3

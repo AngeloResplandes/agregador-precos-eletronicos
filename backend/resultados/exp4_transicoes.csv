@@ -1,0 +1,6 @@
+t_s,de,para,motivo
+8.52,fechado,aberto,3 falhas consecutivas
+19.01,aberto,meio_aberto,10 s aberto: liberando uma sonda
+21.51,meio_aberto,aberto,a sonda falhou
+31.99,aberto,meio_aberto,10 s aberto: liberando uma sonda
+32.15,meio_aberto,fechado,a loja respondeu

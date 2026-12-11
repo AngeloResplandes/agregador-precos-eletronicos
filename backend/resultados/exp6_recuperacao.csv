@@ -1,0 +1,30 @@
+fase,t_s,status_loja_alvo,estado_circuito,ofertas,resultado_parcial,backend_pid,backend_no_ar
+1) loja no ar,0.16,sucesso,fechado,4,False,82732,True
+1) loja no ar,0.83,sucesso,fechado,4,False,82732,True
+1) loja no ar,1.49,sucesso,fechado,4,False,82732,True
+1) loja no ar,2.15,sucesso,fechado,4,False,82732,True
+1) loja no ar,2.82,sucesso,fechado,4,False,82732,True
+2) loja fora do ar,3.65,erro_comunicacao,fechado,3,True,82732,True
+2) loja fora do ar,4.47,erro_comunicacao,fechado,3,True,82732,True
+2) loja fora do ar,5.29,erro_comunicacao,aberto,3,True,82732,True
+2) loja fora do ar,5.95,circuito_aberto,aberto,3,True,82732,True
+2) loja fora do ar,6.61,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",7.39,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",8.06,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",8.72,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",9.39,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",10.05,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",10.72,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",11.38,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",12.05,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",12.72,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",13.38,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",14.05,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",14.71,circuito_aberto,aberto,3,True,82732,True
+"3) processo de volta, aguardando",15.37,circuito_aberto,meio_aberto,3,True,82732,True
+"3) processo de volta, aguardando",16.04,sucesso,fechado,4,False,82732,True
+4) recuperada,16.71,sucesso,fechado,4,False,82732,True
+4) recuperada,17.37,sucesso,fechado,4,False,82732,True
+4) recuperada,18.03,sucesso,fechado,4,False,82732,True
+4) recuperada,18.69,sucesso,fechado,4,False,82732,True
+4) recuperada,19.36,sucesso,fechado,4,False,82732,True
