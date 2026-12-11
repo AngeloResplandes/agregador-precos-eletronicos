@@ -600,6 +600,8 @@ git commit -m "Simulador de falhas por loja: normal, atraso, indisponível e int
 
 ### Task 3: Circuit breaker e política de retry
 
+> **Revisão (decisão do usuário em 11/12/2026):** depois da revisão desta tarefa, o `CircuitBreaker` passou a emitir uma *ficha* por época. `permitir()` devolve `Ficha(epoca)` ou `None`; `registrar_sucesso(ficha)` e `registrar_falha(ficha)` ignoram (devolvem `False`) o resultado de uma ficha de outra época. Assim, o resultado atrasado de uma chamada antiga não fecha nem reabre o circuito e não decide a sonda. A época muda a cada troca de estado. Há 4 testes a mais em `test_resiliencia.py` (resultado atrasado, contador, sonda única entre 20 threads). O código abaixo é a versão original; a versão vigente está em `backend/resiliencia.py`.
+
 **Arquivos:**
 - Criar: `backend/resiliencia.py`
 - Criar: `backend/tests/test_resiliencia.py`
@@ -2356,6 +2358,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import protocolo
 from agregador import calcular_score_custo_beneficio, validar_resposta_loja
@@ -2562,6 +2565,20 @@ class TestCircuitBreaker(unittest.TestCase):
         circuito = self.agregador.circuitos()[3]
         self.assertEqual((circuito["nome"], circuito["estado"], circuito["reabre_em_s"]), (MAGALU, ABERTO, 5.0))
 
+    def test_excecao_inesperada_nao_prende_a_sonda(self):
+        self.abrir()
+        self.relogio.avancar(5)
+        cliente = self.agregador.clientes[3]
+        with mock.patch.object(cliente, "_tentar", side_effect=RuntimeError("defeito simulado")):
+            with self.assertRaises(RuntimeError):
+                cliente.chamar("consultar", "/api/produtos?nome=ssd", "teste")
+        self.assertEqual(cliente.disjuntor.estado, ABERTO)  # a sonda interrompida contou como falha
+        self.amb.simular(MAGALU, modo="normal")
+        self.relogio.avancar(5)
+        r = self.agregador.executar_busca("ssd")  # nova sonda liberada: o circuito não ficou preso
+        self.assertIsNone(falha_de(r))
+        self.assertEqual(r["estado_circuitos"][MAGALU], FECHADO)
+
     def test_nao_encontrado_conta_como_sucesso(self):
         for _ in range(3):
             self.agregador.executar_busca("geladeira")
@@ -2762,7 +2779,8 @@ class ClienteLoja:
 
     def chamar(self, operacao: str, caminho: str, id_pesquisa: str) -> dict:
         inicio = time.perf_counter()
-        if not self.disjuntor.permitir():
+        ficha = self.disjuntor.permitir()
+        if ficha is None:
             resposta = self._falha(protocolo.STATUS_CIRCUITO_ABERTO, "circuit breaker aberto: a loja não foi chamada")
             self._registrar(id_pesquisa, operacao, 0, resposta, None, 0.0)
             resposta.update(tempo_loja_ms=protocolo.ms_desde(inicio), tentativas=0, estado_circuito=self.disjuntor.estado)
@@ -2774,12 +2792,16 @@ class ClienteLoja:
             self._registrar(id_pesquisa, operacao, n, tentativa.resposta, tentativa.codigo_http, protocolo.ms_desde(t0))
             return tentativa
 
-        tentativa, n = self.politica.executar(tentar, lambda t: t.transitoria)
+        try:
+            tentativa, n = self.politica.executar(tentar, lambda t: t.transitoria)
+        except Exception:
+            self.disjuntor.registrar_falha(ficha)  # um defeito inesperado nunca deixa a sonda presa
+            raise
         resposta = tentativa.resposta
         if resposta["status"] in protocolo.STATUS_FALHA_DISPONIBILIDADE:
-            self.disjuntor.registrar_falha()
+            self.disjuntor.registrar_falha(ficha)
         else:  # respondeu (inclusive 4xx e "não encontrado"): a loja está viva
-            self.disjuntor.registrar_sucesso()
+            self.disjuntor.registrar_sucesso(ficha)
         resposta.update(tempo_loja_ms=protocolo.ms_desde(inicio), tentativas=n, estado_circuito=self.disjuntor.estado)
         return resposta
 
@@ -2906,7 +2928,7 @@ class Agregador:
 
 - [ ] **Passo 5: rodar e ver passar**
 
-Mesmo comando do passo 3. Esperado: `Ran 25 tests ... OK`. Depois, o comando padrão da suíte: `OK`.
+Mesmo comando do passo 3. Esperado: `Ran 26 tests ... OK`. Depois, o comando padrão da suíte: `OK`.
 
 - [ ] **Passo 6: commit (pedir autorização)**
 
@@ -7425,7 +7447,7 @@ Uma seção por mecanismo do §6, cada uma com: o que é, como foi implementado 
 1. **Timeout (§6.1)**: `requisitar_json(..., timeout=TIMEOUT_LOJA)`; o `urllib` aplica o prazo à conexão e a cada leitura. Por que 2,5 s. Por que timeout não é repetido. Pior caso por loja: 3 × 2,5 + 0,1 + 0,2 = 7,8 s, e daí `TIMEOUT_CLIENTE` = 40 s.
 2. **Indisponibilidade (§6.2)**: tabela de classificação da Task 8 (situação, status, repete?, conta para o circuito?), com a detecção de cada caso em `cliente_http` (`ErroConexao`, `ErroTimeout`, `RespostaInvalida`).
 3. **Retry (§6.3)**: `PoliticaRetry.executar`; 3 tentativas; esperas de 100 e 200 ms; só falhas transitórias; cada tentativa registrada; exemplo do cenário intermitente do Exp. 3.
-4. **Circuit breaker (§6.4)**: figura `img/circuit_breaker.png`; uma instância por loja, thread-safe; 3 falhas seguidas; 10 s aberto; sonda única; o que conta como sucesso; callback `ao_mudar` gravando em `log_eventos.csv`; exemplo do Exp. 4.
+4. **Circuit breaker (§6.4)**: figura `img/circuit_breaker.png`; uma instância por loja, thread-safe; 3 falhas seguidas; 10 s aberto; sonda única; o que conta como sucesso; a *ficha por época* (o resultado atrasado de uma chamada liberada em outro estado é ignorado) e o `try/except` em `ClienteLoja.chamar`, que conta como falha um defeito inesperado durante a sonda (a loja nunca fica presa no meio-aberto); callback `ao_mudar` gravando em `log_eventos.csv`; exemplo do Exp. 4.
 5. **Resultados parciais (§6.5)**: definição de `resultado_parcial` e de `lojas_indisponiveis`; o que a interface e o terminal mostram; quando o status vira `nao_encontrado`.
 6. **Registro de falhas (§6.6)**: os dois CSVs, uma tabela "item exigido pelo enunciado × coluna" (serviço consultado → `servico`; data e horário → `timestamp`; tempo de resposta → `tempo_ms`; timeout → `timeout`; erro de comunicação → `resultado`/`detalhe`; tentativas de recuperação → `tentativa`; estado de disponibilidade → `disponivel` e `estado_circuito`) e onde ver (aba Registro de falhas, `GET /api/eventos`).
 7. **Simulação de falhas (§7)**: os 4 modos e os 3 meios de ativação (interface, console de `iniciar_servicos.py` e `PUT /api/simulacao`), mais derrubar e subir o processo.
@@ -7526,7 +7548,7 @@ cd backend && python3 -m unittest discover -s tests -v > /tmp/t2_testes.txt 2>&1
 cd ../frontend && npm run build > /tmp/t2_build.txt 2>&1; echo "build $?"; npx oxlint src > /tmp/t2_lint.txt 2>&1; tail -n 3 /tmp/t2_lint.txt
 ```
 
-Esperado: `OK`, sem testes pulados (portas livres); o plano prevê 153 testes. Registre o número que a suíte informar. `build 0`.
+Esperado: `OK`, sem testes pulados (portas livres); o plano prevê 158 testes. Registre o número que a suíte informar. `build 0`.
 
 - [ ] **Passo 2: `docs/trabalho2/06_verificacao.md`**
 
