@@ -54,7 +54,3 @@ TAMANHO_MAXIMO_CORPO_HTTP = 64 * 1024
 FILA_CONEXOES_HTTP = 256  # backlog do listen(): 50 clientes chegam ao mesmo tempo
 LIMITE_PADRAO_LOG = 50
 LIMITE_MAXIMO_LOG = 500
-
-# --- Trabalho 1 (TCP). Temporário: removido na Task 12 do plano do T2.
-PORTA_AGREGADOR = 8000
-PORTA_GATEWAY = 8080

@@ -1,30 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Módulo: protocolo.py (Protocolo de aplicação comum a cliente, agregador e lojas)
+Módulo: protocolo.py (Constantes e validação do protocolo de aplicação REST/JSON)
 
-Regras do protocolo (detalhadas em docs/03_protocolo.md):
-  * Cada mensagem é um objeto JSON codificado em UTF-8 e terminado por '\\n'.
-  * Uma conexão TCP transporta exatamente UMA requisição e UMA resposta;
-    depois disso, quem atende fecha a conexão.
-  * Toda resposta possui o campo "status".
+Regras (detalhadas em docs/trabalho2/03_api_rest.md):
+  * Toda mensagem é um objeto JSON em UTF-8 no corpo de uma requisição ou resposta HTTP.
+  * Toda resposta tem o campo "status"; os erros têm a forma {"status", "detalhe"}.
 """
-import json
-import socket
 import time
 
-from config import ATRASO_MAXIMO_MS, TIMEOUT_PING
+from config import ATRASO_MAXIMO_MS
 
-TERMINADOR = b"\n"
-TAMANHO_MAXIMO_MENSAGEM = 64 * 1024  # 64 KB
-TAMANHO_BUFFER = 4096
-
-# Operações
+# Operações (coluna "operacao" dos registros)
 OP_CONSULTAR = "consultar"
 OP_LISTAR_PRODUTOS = "listar_produtos"
-OP_PING = "ping"
 
-# Modos e critérios aceitos pelo agregador ("comparar" só existe no cliente e na interface)
+# Modos e critérios aceitos pelo agregador ("comparar" só existe no backend, no cliente e na interface)
 MODO_SEQUENCIAL = "sequencial"
 MODO_CONCORRENTE = "concorrente"
 MODOS_VALIDOS = (MODO_SEQUENCIAL, MODO_CONCORRENTE)
@@ -54,62 +45,10 @@ class ErroProtocolo(Exception):
     """Classe base dos erros de protocolo."""
 
 
-class ConexaoEncerrada(ErroProtocolo):
-    """O outro lado fechou a conexão antes de enviar uma mensagem completa."""
-
-
 class MensagemInvalida(ErroProtocolo):
-    """A mensagem recebida não é JSON válido, não é objeto ou excede o tamanho máximo."""
+    """A mensagem recebida não tem o formato esperado."""
 
 
-# ---------------------------------------------------------------------- framing
-def codificar(obj: dict) -> bytes:
-    """Serializa um dicionário para o formato de transmissão (JSON UTF-8 + '\\n')."""
-    return (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
-
-
-def enviar_json(sock: socket.socket, obj: dict) -> None:
-    sock.sendall(codificar(obj))
-
-
-def receber_json(sock: socket.socket, max_bytes: int = TAMANHO_MAXIMO_MENSAGEM) -> dict:
-    """
-    Lê do socket até o terminador '\\n' e devolve o objeto JSON.
-    Lança ConexaoEncerrada, MensagemInvalida ou socket.timeout.
-    """
-    dados = bytearray()
-    while TERMINADOR not in dados:
-        bloco = sock.recv(TAMANHO_BUFFER)
-        if not bloco:
-            raise ConexaoEncerrada("conexão encerrada pelo par antes do fim da mensagem")
-        dados.extend(bloco)
-        if len(dados) > max_bytes:
-            raise MensagemInvalida(f"mensagem excede o limite de {max_bytes} bytes")
-    try:
-        obj = json.loads(dados.split(TERMINADOR, 1)[0].decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise MensagemInvalida(f"JSON inválido: {exc}") from exc
-    if not isinstance(obj, dict):
-        raise MensagemInvalida("a mensagem deve ser um objeto JSON")
-    return obj
-
-
-def requisitar(host: str, porta: int, mensagem: dict, timeout: float) -> dict:
-    """Abre uma conexão, envia uma requisição, recebe a resposta e fecha a conexão."""
-    with socket.create_connection((host, porta), timeout=timeout) as sock:
-        enviar_json(sock, mensagem)
-        return receber_json(sock)
-
-
-def ping(host: str, porta: int, timeout: float = TIMEOUT_PING) -> bool:
-    """True se o serviço responder 'ping' com sucesso."""
-    try:
-        return requisitar(host, porta, {"operacao": OP_PING}, timeout).get("status") == STATUS_SUCESSO
-    except (OSError, ErroProtocolo):
-        return False
-
-
-# ---------------------------------------------------------------------- validação e utilitários
 def validar_atraso_ms(valor, maximo: int = ATRASO_MAXIMO_MS) -> int:
     """'atraso_ms' deve ser um inteiro JSON entre 0 e `maximo` (bool, fração e texto são recusados)."""
     if isinstance(valor, bool) or not isinstance(valor, int) or not 0 <= valor <= maximo:
@@ -120,8 +59,8 @@ def validar_atraso_ms(valor, maximo: int = ATRASO_MAXIMO_MS) -> int:
 def ler_atraso_consulta(texto):
     """
     Converte o parâmetro de URL 'atraso_ms' (texto) em inteiro validado.
-    None (parâmetro ausente) devolve None; qualquer outra coisa que não seja
-    um inteiro decimal entre 0 e ATRASO_MAXIMO_MS lança ValueError.
+    None (parâmetro ausente) devolve None; o resto que não for inteiro decimal entre
+    0 e ATRASO_MAXIMO_MS lança ValueError.
     """
     if texto is None:
         return None
@@ -132,7 +71,7 @@ def ler_atraso_consulta(texto):
 
 def validar_pesquisa(req: dict, modos=MODOS_VALIDOS) -> tuple:
     """
-    Valida uma pesquisa (usado pelo agregador e pelo gateway HTTP).
+    Valida uma pesquisa (corpo de POST /api/consultar e /api/carga).
     Devolve (produto, modo, criterio, atraso_ms) ou lança ValueError com o motivo.
     """
     produto = req.get("produto")
