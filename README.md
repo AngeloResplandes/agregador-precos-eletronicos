@@ -1,168 +1,107 @@
-# Trabalho 1 — Sistemas Distribuídos (UNIFESSPA 2026)
-## Tema 6: Agregador de Preços de Eletrônicos (sockets TCP + multithreading)
+# Agregador de Preços de Eletrônicos — Sistemas Distribuídos (UNIFESSPA 2026)
 
-**Grupo VI:** Youri, José Miguel, Mateus Leitão, Michelangelo e Ângelo · Prof. Gleison de Oliveira Medeiros
+**Grupo VI:** Youri, José Miguel, Mateus Leitão, Michelangelo e Ângelo · Prof. Gleison de Oliveira Medeiros · Tema 6
 
-O cliente pesquisa um eletrônico. O **agregador** (porta 8000) consulta **4 lojas independentes** (processos nas portas 9001–9004) de forma **sequencial** ou **concorrente** (uma thread por loja), consolida as ofertas e aponta o menor preço total e o melhor custo-benefício.
+Este repositório tem os dois trabalhos da disciplina: o **Trabalho 2** (versão atual, nesta branch) e o **Trabalho 1** (tag `trabalho-1`).
 
-O projeto tem duas partes:
+## Trabalho 2 (versão atual)
 
-- **`backend/`**: o sistema distribuído em Python (só biblioteca padrão): lojas, agregador, cliente de linha de comando, experimentos e testes.
-- **`frontend/`**: interface web (Vite + React + TypeScript) para demonstrar os requisitos no navegador. Ela fala HTTP com um **gateway** (`backend/gateway_http.py`), que é só mais um cliente TCP do agregador.
+Aplicação Web distribuída com **REST/JSON sobre HTTP** e tolerância a falhas. O navegador fala com um **backend** (porta 8080), que consulta **4 lojas REST independentes** (processos nas portas 9001 a 9004) em modo sequencial ou concorrente (uma thread por loja), consolida as ofertas e aponta o menor preço total e o melhor custo-benefício. O backend usa **timeout, retry, circuit breaker por loja e resultados parciais**, e registra as tentativas e os tempos em CSV. Cada loja tem um simulador de falhas (atraso, indisponibilidade, intermitência) que pode ser ligado durante a demonstração.
 
 ```
-cliente.py ─────────────TCP──┐
-                             ▼
-navegador ─HTTP─► gateway_http.py :8080 ─TCP─► agregador.py :8000 ──TCP──► KabumSim :9001
- (frontend/)                                    (thread/cliente)    ├─────► PichauSim :9002
-                                                                    ├─────► TerabyteSim :9003
-                                                                    └─────► MagaluTechSim :9004
+navegador ──HTTP──► backend.py :8080 ──HTTP──► KabumSim      :9001
+(frontend/)        (agregador, retry,    ├────► PichauSim     :9002
+cliente.py ─HTTP─►  circuit breaker)     ├────► TerabyteSim   :9003
+                                         └────► MagaluTechSim :9004
 ```
 
-## Requisitos
+Arquitetura detalhada, casos de uso e sequência em `docs/trabalho2/02_modelagem.md`.
 
-- Python **3.10+**. O sistema usa apenas a biblioteca padrão.
-- `matplotlib` só para gerar os gráficos e `python-docx` só para regerar os `.docx`. Ficam num ambiente virtual dentro de `backend/`:
+O projeto tem duas partes: **`backend/`** (Python, só biblioteca padrão) e **`frontend/`** (Vite + React + TypeScript).
+
+### Pré-requisitos
+
+- Python **3.10+**. O sistema usa só a biblioteca padrão; `matplotlib` (gráficos) e `python-docx` (arquivos `.docx`) são opcionais.
+- Node.js **20.19+** (exigência do Vite 8), só para a interface web.
+
+### Instalação
 
 ```bash
 cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
-- Node.js 20+ apenas para a interface web.
-
-## Interface web (demonstração no navegador)
-
-**Terminal 1**: sobe as 4 lojas, o agregador e o gateway HTTP (Ctrl+C encerra tudo):
-
 ```bash
-python3 backend/gateway_http.py
+cd frontend && npm install
 ```
 
-Para latências diferentes por loja: `python3 backend/gateway_http.py --latencias 100,200,300,400`.
+### Execução
 
-**Terminal 2**: a interface (na primeira vez, rode `npm install` dentro de `frontend/`):
+**Backend com as 4 lojas** (em `backend/`; Ctrl+C encerra tudo):
 
 ```bash
-cd frontend && npm install && npm run dev
+python3 backend.py
 ```
 
-Abra http://localhost:5173. As quatro abas cobrem os requisitos:
+Opções úteis: `--latencias 100,200,300,400`, `--timeout-loja 2.5`, `--tentativas 3`, `--cb-limite 3`, `--cb-tempo-aberto 10`, `--porta 8080`.
+
+**Interface web**, de uma das duas formas:
+
+- desenvolvimento: `cd frontend && npm run dev` e abrir http://localhost:5173 (o Vite repassa `/api` ao backend);
+- compilada: `cd frontend && npm run build` e abrir http://127.0.0.1:8080 (o próprio backend serve `frontend/dist`).
 
 | Aba | O que demonstra |
 |---|---|
-| Pesquisa | produto, modo (sequencial, concorrente ou comparar), critério e latência; menor preço, melhor custo-benefício, speedup, tempo de cada loja (soma × máximo) e tabela de ofertas (RF01–RF08) |
-| Lojas e falhas | status de cada loja por `ping`; botões para **derrubar e subir** uma loja e pesquisar de novo (3/4 lojas + motivo da falha) (RF02, RF05, RNF04) |
-| Teste de carga | 1 a 50 clientes TCP simultâneos: média, p95, vazão e falhas (RNF03, RNF05) |
-| Experimentos e log | tabelas dos CSVs, gráficos g1–g6 e as últimas linhas de `log_pesquisas.csv` (RF08, RNF05) |
+| Pesquisa | produto, modo (sequencial, concorrente ou comparar), critério e atraso; menor preço, melhor custo-benefício, tempos por loja, alertas de resultado parcial |
+| Lojas e falhas | estado de cada loja; simular atraso, indisponibilidade (503) e intermitência; derrubar e subir o processo; voltar ao normal |
+| Registro de falhas | estado do circuit breaker de cada loja e os últimos eventos (tentativas, timeouts, aberturas e fechamentos) |
+| Teste de carga | 1 a 50 clientes simultâneos: média, p95, vazão e falhas |
+| Experimentos e log | tabelas e gráficos dos experimentos e o log de pesquisas |
 
-Se o ambiente já estiver rodando por `iniciar_servicos.py` (ou pelos 6 terminais da demo manual), use `python3 backend/gateway_http.py --externo`: o gateway só se conecta a ele, sem controlar os processos.
-
-Para servir a interface compilada pelo próprio gateway (sem o Vite), rode `npm run build` em `frontend/` e abra http://127.0.0.1:8080.
-
-## Demonstração pela linha de comando
-
-Todos os comandos Python abaixo rodam dentro de `backend/`:
-
-```bash
-cd backend
-```
-
-**Terminal 1**: sobe as 4 lojas e o agregador (Ctrl+C encerra tudo):
+**Lojas em um terminal e backend em outro** (o console das lojas aceita `derrubar <loja>`, `subir <loja>`, `simular <loja> ...`, `status`):
 
 ```bash
 python3 iniciar_servicos.py
 ```
 
-Para latências diferentes por loja (útil para mostrar soma × máximo):
-
 ```bash
-python3 iniciar_servicos.py --latencias 100,200,300,400
+python3 backend.py --externo
 ```
 
-Com o ambiente no ar, esse terminal aceita comandos para derrubar e subir uma loja sem parar as outras:
+Com `--externo`, o backend não sobe nem derruba processos (a interface responde 409 a esses pedidos), mas a simulação de falhas continua disponível.
 
-| Comando | Efeito |
-|---|---|
-| `derrubar <loja>` | encerra o processo da loja (ex.: `derrubar MagaluTechSim`) |
-| `subir <loja>` | sobe a loja de novo, com a latência original |
-| `status` | mostra quais lojas estão no ar |
-| `ajuda` | lista os comandos |
-
-**Terminal 2**: cliente.
-
-### Roteiro da apresentação: os 5 experimentos do enunciado
-
-| Exp. | Comando (terminal 2) | O que mostra |
-|---|---|---|
-| 1. Consulta sequencial | `python3 cliente.py rtx 4060 --modo sequencial` | uma loja após a outra; tempo total ≈ soma (≈ 600 ms) |
-| 2. Consulta concorrente | `python3 cliente.py rtx 4060 --modo concorrente` | uma thread por loja; tempo total ≈ maior latência (≈ 150 ms) |
-| 3. Simulação de latência | `python3 cliente.py rtx 4060 --atraso 500` | atraso artificial nas lojas, os dois modos e o speedup (≈ 2.000 × ≈ 500 ms) |
-| 4. Múltiplos clientes | `python3 cliente.py rtx 4060 --clientes 20` | 20 clientes simultâneos em cada modo: tempos, vazão e falhas (0/20) |
-| 5. Indisponibilidade | `python3 cliente.py ssd --modo sequencial --atraso 2000` e, durante a pesquisa, `derrubar MagaluTechSim` no terminal 1 | a pesquisa conclui com 3/4 lojas e `[ALERTA] MagaluTechSim: erro_comunicacao`; `subir MagaluTechSim` e repetir → 4/4 |
-
-Cada pesquisa também é registrada em `backend/resultados/log_pesquisas.csv` (tempo total e tempo de cada loja).
-
-Outros exemplos:
-
-```bash
-python3 cliente.py
-```
+**Cliente de terminal** (em `backend/`, com o backend no ar):
 
 ```bash
 python3 cliente.py rtx 4060
 ```
 
-```bash
-python3 cliente.py notebook --modo concorrente --criterio custo_beneficio
-```
+Variações: `--modo sequencial|concorrente|comparar` (padrão `comparar`, que mostra o speedup), `--criterio preco|custo_beneficio`, `--atraso MS`, `--clientes N` (1 a 50 clientes simultâneos), `--listar` (catálogo) e `--url` (outro endereço do backend). Produtos do catálogo: `rtx 4060`, `notebook`, `monitor`, `ssd`, `iphone`.
+
+### Simulação de falhas
+
+De três formas, todas aplicadas na própria loja (`PUT /api/simulacao`):
+
+- **Interface:** aba *Lojas e falhas* (Atraso artificial, Indisponível (503), Intermitente, Normal; "Derrubar processo" e "Subir processo").
+- **Console** de `iniciar_servicos.py`: `simular MagaluTechSim indisponivel`, `simular MagaluTechSim atraso 1000`, `simular MagaluTechSim intermitente 2`, `simular MagaluTechSim normal`, `derrubar MagaluTechSim`, `subir MagaluTechSim`.
+- **`curl`** no backend:
 
 ```bash
-python3 cliente.py --listar
+curl -X PUT http://127.0.0.1:8080/api/lojas/MagaluTechSim/simulacao -H "Content-Type: application/json" -d '{"modo":"indisponivel"}'
 ```
 
-| Opção | Valores | Padrão |
-|---|---|---|
-| `--modo` | `comparar` (roda os dois e mostra o speedup), `sequencial`, `concorrente` | `comparar` |
-| `--criterio` | `preco` (preço + frete), `custo_beneficio` | `preco` |
-| `--atraso` | latência artificial em ms aplicada a todas as lojas | a de cada loja (150) |
-| `--clientes` | dispara N clientes simultâneos (1 a 50), um lote por modo | — (um cliente) |
-| `--host`, `--porta` | endereço do agregador | `127.0.0.1`, `8000` |
+Os modos são `normal`, `atraso` (campo `atraso_ms`), `indisponivel` e `intermitente` (campo `falhas`). O estado dos circuitos fica em `GET /api/circuitos` e os eventos, em `GET /api/eventos`.
 
-Produtos do catálogo: `rtx 4060`, `notebook`, `monitor`, `ssd`, `iphone`.
-
-### Demo manual (6 terminais, mostra que cada serviço é um processo)
-
-Em `backend/`:
+### Testes
 
 ```bash
-python3 loja_server.py KabumSim 9001 150
+cd backend && python3 -m unittest discover -s tests -v > /tmp/testes.txt 2>&1; tail -n 5 /tmp/testes.txt
 ```
 
-```bash
-python3 loja_server.py PichauSim 9002 150
-```
+São 172 testes. O `tests/test_sistema.py` sobe processos reais nas portas 8080 e 9001 a 9004 e é pulado se alguma estiver ocupada. Na interface, `npm run build` confere os tipos TypeScript e `npx oxlint src` aponta problemas de código (3 avisos conhecidos). Plano de verificação e matriz com o enunciado em `docs/trabalho2/06_verificacao.md`.
 
-```bash
-python3 loja_server.py TerabyteSim 9003 150
-```
+### Experimentos e gráficos
 
-```bash
-python3 loja_server.py MagaluTechSim 9004 150
-```
-
-```bash
-python3 agregador.py
-```
-
-```bash
-python3 cliente.py
-```
-
-Para demonstrar a **falha de serviço** nessa variante, pressione Ctrl+C no terminal de uma loja e repita a pesquisa (com `iniciar_servicos.py`, use `derrubar <loja>`: Ctrl+C ali encerra tudo). O cliente mostra 3/4 lojas e um `[ALERTA]` com o motivo. Ao subir a loja de novo, ela volta a responder.
-
-## Experimentos (seção 9 do enunciado)
-
-Em `backend/`:
+Em `backend/`, com as portas 8080 e 9001 a 9004 livres (pare o backend antes):
 
 ```bash
 python3 experimentos.py
@@ -172,65 +111,62 @@ python3 experimentos.py
 .venv/bin/python graficos.py
 ```
 
-- `experimentos.py` sobe os processos sozinho e roda os 5 experimentos (~3 min; `--rapido` para uma versão curta). Precisa das portas 8000 e 9001–9004 livres (pare o gateway antes).
-- Saídas em `backend/resultados/`:
-  - `exp*.csv` (dados);
-  - `tabelas.md` (tabelas prontas);
-  - `g1..g6_*.png` (gráficos);
-  - `log_pesquisas.csv` (registro do tempo total e do tempo de cada loja em cada pesquisa feita no agregador).
+`experimentos.py` sobe os processos sozinho e roda os 6 experimentos do enunciado (`--rapido` para uma versão curta, `--verboso` para ver a saída dos processos). Saídas em `backend/resultados/`: `exp*.csv`, `tabelas.md` e os gráficos `g1` a `g7`. O backend grava `log_pesquisas.csv` (uma linha por pesquisa) e `log_eventos.csv` (uma linha por tentativa ou mudança de circuito) na mesma pasta.
 
 | Exp. | O que mede |
 |---|---|
-| 1 e 2 | Sequencial × concorrente, 30 repetições, lojas com 150 ms |
-| 3a / 3b | Latência uniforme de 0 a 500 ms; latências diferentes (100/200/300/400 ms) |
-| 4 | 1, 5, 10, 20 e 50 clientes simultâneos (tempo de resposta, p95, vazão) |
-| 5 | Loja desligada antes, derrubada durante a consulta, lenta além do timeout e recuperada |
+| 1 | funcionamento normal: sequencial × concorrente, 30 repetições |
+| 2a / 2b | atraso em uma loja; mesma latência em todas |
+| 3 | serviço indisponível: processo parado, 503, lenta, intermitente, recuperada |
+| 4 | falhas recorrentes e circuit breaker |
+| 5 | 1, 5, 10, 20 e 50 clientes simultâneos |
+| 6 | recuperação da loja sem reiniciar o backend |
 
-## Testes
+### Documentos do Trabalho 2 (`docs/trabalho2/`)
 
-```bash
-cd backend && python3 -m unittest discover -s tests -v
-```
+Cada documento tem a versão `.md` e a `.docx` (gerada por `docs/gerar_docx.py`).
 
-São 90 testes: protocolo, ordenação, desempenho, falhas (loja desligada, queda, timeout, resposta inválida), validação, registro em CSV, múltiplos clientes, serviço de loja, gerenciamento de processos, o roteiro da demonstração com processos reais (`tests/test_sistema.py`, pulado se as portas 8000/9001–9004 estiverem ocupadas) e o gateway HTTP da interface (`tests/test_gateway.py`). O plano de verificação e testes está em `docs/05_plano_verificacao_testes.md`.
+- `00_plano_implementacao.md`: plano de implementação.
+- `01_requisitos.md`: problema, escopo, atores, RF01–RF14, RNF01–RNF09, casos de uso, critérios de aceitação CA01–CA20 e rastreabilidade.
+- `02_modelagem.md`: casos de uso, arquitetura, sequência e circuit breaker.
+- `03_api_rest.md`: endpoints das lojas e do backend, formatos de mensagem e CSVs.
+- `04_tolerancia_falhas.md`: timeout, retry, circuit breaker, resultados parciais, registro e simulação, com os parâmetros e as justificativas.
+- `05_relatorio_experimental.md`: os 6 experimentos, tabelas, gráficos e discussão.
+- `06_verificacao.md`: matriz enunciado × projeto, roteiro da demonstração, execução da verificação e pendências.
 
-Na interface, `npm run build` (em `frontend/`) também confere os tipos TypeScript e `npx oxlint src` aponta problemas de código.
+Para regerar os `.docx` (a partir de `docs/`): `../backend/.venv/bin/python gerar_docx.py trabalho2/01_requisitos.md ...`.
 
-## Estrutura
+### Estrutura
 
 ```
 agregador_precos_eletronicos/
 ├── backend/                  # sistema distribuído (Python, biblioteca padrão)
-│   ├── protocolo.py          # framing JSON+\n, operações, códigos de status
-│   ├── servidor_base.py      # servidor TCP multithread (1 thread por conexão)
-│   ├── config.py             # portas, latências e timeouts
-│   ├── loja_server.py        # serviço independente de loja
-│   ├── agregador.py          # agregador sequencial/concorrente + registro de tempo
-│   ├── cliente.py            # interface do usuário (CLI)
-│   ├── gateway_http.py       # ponte HTTP -> TCP para a interface web
-│   ├── iniciar_servicos.py   # sobe 4 lojas + agregador
-│   ├── experimentos.py       # 5 experimentos -> resultados/*.csv
-│   ├── graficos.py           # resultados/*.png
+│   ├── backend.py            # servidor da aplicação (API REST, porta 8080)
+│   ├── agregador.py          # consulta às lojas, consolidação, ClienteLoja
+│   ├── resiliencia.py        # circuit breaker e retry
+│   ├── loja_server.py        # serviço de loja REST
+│   ├── simulacao.py          # simulador de falhas da loja
+│   ├── servidor_http.py      # servidor HTTP/JSON genérico
+│   ├── cliente_http.py       # cliente HTTP/JSON com classificação de falhas
+│   ├── protocolo.py          # constantes e validação da pesquisa
+│   ├── registro.py           # CSVs de pesquisas e de eventos
+│   ├── cliente.py            # cliente de terminal
+│   ├── iniciar_servicos.py   # sobe as 4 lojas e o console de falhas
+│   ├── experimentos.py       # 6 experimentos -> resultados/*.csv
+│   ├── estatistica.py, graficos.py, config.py
 │   ├── dados/lojas/*.json    # catálogos simulados
 │   ├── tests/                # unittest
-│   ├── resultados/           # gerado pelos experimentos
-│   ├── requirements.txt      # matplotlib e python-docx (opcionais)
-│   └── .venv/                # ambiente virtual (criado na instalação)
+│   └── resultados/           # CSVs, tabelas.md e gráficos (trabalho1/ guarda os do T1)
 ├── frontend/                 # interface web (Vite + React + TypeScript)
-│   └── src/                  # App.tsx, api.ts, componentes.tsx, formato.ts, estilos.css, telas/
-└── docs/                     # requisitos, modelagem, protocolo, relatório, plano de testes (.md/.docx/.pdf)
-    └── latex/                # fontes LaTeX (abnTeX2) dos PDFs entregáveis
+└── docs/                     # trabalho2/ (documentos do T2) e documentos do T1
 ```
 
-## Documentação (`docs/`)
+## Trabalho 1
 
-Entregáveis em PDF (formatação ABNT, classe abnTeX2): `01_documento_requisitos.pdf`, `02_modelagem.pdf` e `04_relatorio_tecnico.pdf`. As fontes ficam em `docs/latex/` (diagramas desenhados em TikZ em `latex/figuras/`; capa e autores em `latex/dados_trabalho.tex`). Para regerar, instale o Tectonic (`brew install tectonic`) e rode `docs/latex/gerar_pdf.sh`.
+O Trabalho 1 é a versão em **sockets TCP + multithreading**: um agregador (porta 8000) consultava as 4 lojas por TCP, e a interface web falava HTTP com um gateway que era só mais um cliente TCP. Ele está preservado na tag `trabalho-1`, com o README e os comandos daquela época:
 
-- `01_documento_requisitos.md` / `.docx`: problema, escopo, atores, RF/RNF, restrições, casos de uso e critérios de aceitação.
-- `02_modelagem.md`: diagramas de casos de uso, arquitetura e sequência (Mermaid + PNG).
-- `03_protocolo.md`: protocolo de aplicação (e, no Apêndice A, a API HTTP do gateway).
-- `04_relatorio_tecnico.md` / `.docx`: relatório técnico.
-- `05_plano_verificacao_testes.md` / `.docx`: conferência item a item com o enunciado, plano de testes, resultados e correções.
-- `gerar_docx.py`: regenera os .docx a partir dos .md (`../backend/.venv/bin/python gerar_docx.py`).
-- Slides: o deck da apresentação está no Claude Design (https://claude.ai/artifact/Lgii1Psd9TgHD3QbrMmJpz), com visual escuro "rede/terminal" e 20 slides nas 5 partes do enunciado (agenda com tempos e divisão sugerida das falas nas notas; a parte 2 traz análise de requisitos, os 13 RF e 8 RNF e os três diagramas UML/arquitetura/sequência; o 13 é o roteiro da demonstração pelos 5 experimentos e o 14 a interface web). `apresentacao.pptx` é a exportação dele para PowerPoint (basic fonts): depois de editar o deck, exporte de novo (botão de download › PowerPoint) e substitua este arquivo. O deck anterior, de fundo claro, continua em https://claude.ai/artifact/E8msabfUmYRJvqqFxBS1U8 como reserva.
-- Design da interface web: canvas no Claude Design (https://claude.ai/artifact/TyEFDuFHtMT7KWniR6aKeY), com a mesma paleta dos slides.
+```bash
+git checkout trabalho-1
+```
+
+Os resultados dos experimentos do T1 ficam em `backend/resultados/trabalho1/` e os documentos, em `docs/` (`01_documento_requisitos`, `02_modelagem`, `03_protocolo`, `04_relatorio_tecnico`, `05_plano_verificacao_testes`; PDFs ABNT em `docs/latex/`). O deck de slides está no Claude Design (https://claude.ai/artifact/Lgii1Psd9TgHD3QbrMmJpz).
