@@ -7,6 +7,7 @@ import os
 import socket
 import sys
 import threading
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 logging.disable(logging.CRITICAL)  # os testes provocam erros de propósito; não poluir a saída
@@ -98,3 +99,45 @@ def chamar(porta: int, metodo: str, rota: str, corpo=None, bruto: bytes = None, 
         return resposta.status, conteudo
     finally:
         conexao.close()
+
+
+class ServidorRespostaFixa:
+    """Servidor TCP de mentira: lê o pedido HTTP, espera `atraso_s` e envia `bruto` (None = fecha sem responder)."""
+
+    def __init__(self, bruto=None, atraso_s: float = 0.0):
+        self.bruto, self.atraso_s = bruto, atraso_s
+        self.conexoes = 0
+        self._parar = threading.Event()
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.sock.settimeout(0.2)
+        self.porta = self.sock.getsockname()[1]
+        threading.Thread(target=self._laco, daemon=True).start()
+
+    def _laco(self):
+        while not self._parar.is_set():
+            try:
+                conexao, _ = self.sock.accept()
+            except OSError:
+                continue
+            with conexao:
+                self.conexoes += 1
+                conexao.settimeout(2)
+                dados = b""
+                try:
+                    while b"\r\n\r\n" not in dados:
+                        bloco = conexao.recv(4096)
+                        if not bloco:
+                            break
+                        dados += bloco
+                    time.sleep(self.atraso_s)
+                    if self.bruto is not None:
+                        conexao.sendall(self.bruto)
+                except OSError:
+                    pass
+
+    def fechar(self):
+        self._parar.set()
+        self.sock.close()
