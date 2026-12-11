@@ -41,6 +41,13 @@ STATUS_ERRO_REQUISICAO = "erro_requisicao"  # requisição malformada ou inváli
 STATUS_ERRO_INTERNO = "erro_interno"  # falha inesperada no servidor
 STATUS_ERRO_COMUNICACAO = "erro_comunicacao"  # loja recusou/derrubou a conexão ou respondeu errado
 STATUS_TIMEOUT = "timeout"  # loja não respondeu dentro do prazo
+STATUS_INDISPONIVEL = "indisponivel"  # a loja respondeu HTTP 503 (fora de serviço)
+STATUS_CIRCUITO_ABERTO = "circuito_aberto"  # o backend nem chamou a loja: circuit breaker aberto
+
+# A loja respondeu (com ou sem o produto)
+STATUS_RESPONDEU = (STATUS_SUCESSO, STATUS_NAO_ENCONTRADO)
+# Falhas que contam para o circuit breaker (a loja não está disponível)
+STATUS_FALHA_DISPONIBILIDADE = (STATUS_TIMEOUT, STATUS_ERRO_COMUNICACAO, STATUS_INDISPONIVEL)
 
 
 class ErroProtocolo(Exception):
@@ -108,6 +115,19 @@ def validar_atraso_ms(valor, maximo: int = ATRASO_MAXIMO_MS) -> int:
     if isinstance(valor, bool) or not isinstance(valor, int) or not 0 <= valor <= maximo:
         raise ValueError(f"atraso_ms deve ser inteiro entre 0 e {maximo}")
     return valor
+
+
+def ler_atraso_consulta(texto):
+    """
+    Converte o parâmetro de URL 'atraso_ms' (texto) em inteiro validado.
+    None (parâmetro ausente) devolve None; qualquer outra coisa que não seja
+    um inteiro decimal entre 0 e ATRASO_MAXIMO_MS lança ValueError.
+    """
+    if texto is None:
+        return None
+    if not (texto.isascii() and texto.isdigit()):
+        raise ValueError(f"atraso_ms deve ser inteiro entre 0 e {ATRASO_MAXIMO_MS}")
+    return validar_atraso_ms(int(texto))
 
 
 def validar_pesquisa(req: dict, modos=MODOS_VALIDOS) -> tuple:

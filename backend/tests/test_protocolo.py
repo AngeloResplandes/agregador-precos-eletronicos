@@ -84,5 +84,28 @@ class TestValidacaoEPing(unittest.TestCase):
         self.assertFalse(protocolo.ping(apoio.HOST, apoio.porta_livre()))
 
 
+class TestProtocoloHTTP(unittest.TestCase):
+    def test_atraso_ausente_vira_none(self):
+        self.assertIsNone(protocolo.ler_atraso_consulta(None))
+
+    def test_atraso_valido(self):
+        self.assertEqual(protocolo.ler_atraso_consulta("0"), 0)
+        self.assertEqual(protocolo.ler_atraso_consulta("250"), 250)
+        self.assertEqual(protocolo.ler_atraso_consulta("10000"), 10000)
+
+    def test_atraso_invalido(self):
+        for texto in ("", "-1", "1.5", "abc", "10001", "²", " 5", "true"):
+            with self.subTest(texto=texto), self.assertRaises(ValueError):
+                protocolo.ler_atraso_consulta(texto)
+
+    def test_status_que_contam_como_falha(self):
+        self.assertEqual(set(protocolo.STATUS_FALHA_DISPONIBILIDADE),
+                         {protocolo.STATUS_TIMEOUT, protocolo.STATUS_ERRO_COMUNICACAO,
+                          protocolo.STATUS_INDISPONIVEL})
+        self.assertEqual(protocolo.STATUS_RESPONDEU,
+                         (protocolo.STATUS_SUCESSO, protocolo.STATUS_NAO_ENCONTRADO))
+        self.assertNotIn(protocolo.STATUS_CIRCUITO_ABERTO, protocolo.STATUS_FALHA_DISPONIBILIDADE)
+
+
 if __name__ == "__main__":
     unittest.main()
