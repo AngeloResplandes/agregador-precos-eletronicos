@@ -79,9 +79,14 @@ def simular_loja(loja: dict, config: dict) -> dict:
                                         timeout=TIMEOUT_CONTROLE)
     except ErroTransporte as exc:
         raise RuntimeError(f"{loja['nome']} não respondeu: {exc}") from None
+    if not isinstance(corpo, dict):
+        raise RuntimeError(f"{loja['nome']} respondeu algo inesperado")
     if codigo != 200:
         raise RuntimeError(corpo.get("detalhe", f"HTTP {codigo}"))
-    return corpo["simulacao"]
+    estado = corpo.get("simulacao")
+    if not isinstance(estado, dict):
+        raise RuntimeError(f"{loja['nome']} respondeu sem o estado da simulação")
+    return estado
 
 
 def interpretar_simulacao(args: list) -> dict:
@@ -123,12 +128,28 @@ class Ambiente:
                                "(há um backend.py ou iniciar_servicos.py ainda aberto?)")
         processo = subprocess.Popen([sys.executable, os.path.join(DIRETORIO_BASE, script), *map(str, args)],
                                     stdout=self.saida, stderr=self.saida, cwd=DIRETORIO_BASE)
-        self._processos.append(processo)
-        if not aguardar_servico(host, porta, processo=processo):
-            if processo.poll() is not None:
-                raise RuntimeError(f"{nome} encerrou ao iniciar (código {processo.returncode})")
-            raise RuntimeError(f"{nome} não respondeu na porta {porta}")
+        self._processos.append(processo)  # registra logo: um Ctrl+C na subida também o encerra
+        try:
+            if not aguardar_servico(host, porta, processo=processo):
+                if processo.poll() is not None:
+                    raise RuntimeError(f"{nome} encerrou ao iniciar (código {processo.returncode})")
+                raise RuntimeError(f"{nome} não respondeu na porta {porta}")
+        except BaseException:
+            self._encerrar_processo(processo)
+            self._processos.remove(processo)
+            raise
         return processo
+
+    @staticmethod
+    def _encerrar_processo(processo) -> None:
+        """terminate, espera e, se preciso, kill; nunca deixa zumbi."""
+        if processo.poll() is None:
+            processo.terminate()
+        try:
+            processo.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            processo.kill()
+            processo.wait()
 
     def subir_loja(self, loja: dict, latencia_ms: int) -> None:
         self.lojas[loja["nome"]] = self._iniciar(f"a loja {loja['nome']}", loja["host"], loja["porta"],
@@ -136,6 +157,10 @@ class Ambiente:
                                                  "--host", loja["host"])
 
     def subir(self) -> "Ambiente":
+        for loja in self.config_lojas:  # recusa porta ocupada antes de criar qualquer processo
+            if porta_em_uso(loja["host"], loja["porta"]):
+                raise RuntimeError(f"a porta {loja['porta']} já está em uso; não é possível subir a loja "
+                                   f"{loja['nome']} (há um backend.py ou iniciar_servicos.py ainda aberto?)")
         try:
             for loja, latencia in zip(self.config_lojas, self.latencias):
                 self.subir_loja(loja, latencia)
@@ -151,8 +176,7 @@ class Ambiente:
     def derrubar_loja(self, nome: str) -> None:
         processo = self.lojas.get(nome)
         if processo and processo.poll() is None:
-            processo.terminate()
-            processo.wait(timeout=5)
+            self._encerrar_processo(processo)
 
     def encerrar(self) -> None:
         for p in self._processos:
@@ -163,6 +187,7 @@ class Ambiente:
                 p.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 p.kill()
+                p.wait()
 
     def __enter__(self):
         return self.subir()
@@ -175,8 +200,11 @@ def descrever_loja(loja: dict) -> str:
     codigo, corpo = saude(url_base(loja["host"], loja["porta"]), timeout=TIMEOUT_CONTROLE)
     if codigo is None:
         return f"  {loja['nome']}: processo parado (porta {loja['porta']})"
+    simulacao = corpo.get("simulacao") if isinstance(corpo, dict) else None
+    if not isinstance(simulacao, dict):
+        return f"  {loja['nome']}: resposta inesperada (porta {loja['porta']})"
     situacao = "no ar" if codigo == 200 else "indisponível (503)"
-    return f"  {loja['nome']}: {situacao} | simulação: {texto_simulacao(corpo.get('simulacao', {}))} (porta {loja['porta']})"
+    return f"  {loja['nome']}: {situacao} | simulação: {texto_simulacao(simulacao)} (porta {loja['porta']})"
 
 
 def executar_comando(ambiente: Ambiente, linha: str) -> str:
@@ -202,9 +230,11 @@ def executar_comando(ambiente: Ambiente, linha: str) -> str:
     if comando == "simular":
         try:
             estado = simular_loja(loja, interpretar_simulacao(argumentos[1:]))
-        except (ValueError, RuntimeError) as exc:
+        except ValueError as exc:
             return f"[!] {exc}"
-        return f"[OK] {loja['nome']}: simulação {estado['modo']} ({texto_simulacao(estado)})"
+        except RuntimeError as exc:
+            return f"[ERRO] {exc}"
+        return f"[OK] {loja['nome']}: simulação {estado.get('modo')} ({texto_simulacao(estado)})"
     if len(argumentos) != 1:
         return f"[!] uso: {comando} <loja>"
     ativa = ambiente.loja_ativa(loja["nome"])
@@ -217,8 +247,8 @@ def executar_comando(ambiente: Ambiente, linha: str) -> str:
         return f"[!] {loja['nome']} já está no ar"
     try:
         ambiente.subir_loja(loja, ambiente.latencias[indice])
-    except RuntimeError as exc:
-        return f"[!] não foi possível subir {loja['nome']}: {exc}"
+    except (RuntimeError, OSError) as exc:
+        return f"[ERRO] não foi possível subir {loja['nome']}: {exc}"
     return f"[OK] {loja['nome']} no ar de novo (porta {loja['porta']}, {ambiente.latencias[indice]} ms)"
 
 
@@ -226,7 +256,11 @@ def console(ambiente: Ambiente) -> None:
     """Lê comandos do terminal; sem entrada (stdin fechado, segundo plano) só mantém o ambiente no ar."""
     try:
         while True:
-            resposta = executar_comando(ambiente, input("> "))
+            linha = input("> ")
+            try:
+                resposta = executar_comando(ambiente, linha)
+            except Exception as exc:  # o console nunca derruba o ambiente
+                resposta = f"[ERRO] {type(exc).__name__}: {exc}"
             if resposta:
                 print(resposta, flush=True)
     except EOFError:
