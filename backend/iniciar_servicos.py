@@ -25,7 +25,7 @@ import sys
 import time
 
 from cliente_http import ErroTransporte, ping, requisitar_json, saude, url_base
-from config import DIRETORIO_BASE, LOJAS, TIMEOUT_CONTROLE
+from config import DIRETORIO_BASE, HOST, LOJAS, PORTA_BACKEND, TIMEOUT_CONTROLE
 from simulacao import MODO_ATRASO, MODO_INDISPONIVEL, MODO_INTERMITENTE, MODO_NORMAL
 
 USO_SIMULAR = "uso: simular <loja> normal | atraso <ms> | indisponivel | intermitente <n>"
@@ -168,6 +168,13 @@ class Ambiente:
             self.encerrar()  # não deixa processos já iniciados ocupando as portas
             raise
         return self
+
+    def subir_backend(self, *args, porta: int = PORTA_BACKEND) -> None:
+        """Sobe backend.py --externo sobre as lojas deste ambiente (experimentos e teste do sistema).
+        O backend usa as portas de config.LOJAS: só vale para um Ambiente com as lojas padrão."""
+        latencias = ",".join(str(latencia) for latencia in self.latencias)
+        self.backend = self._iniciar("o backend", HOST, porta, "backend.py", "--externo", "--porta", porta,
+                                     "--latencias", latencias, *args)
 
     def loja_ativa(self, nome: str) -> bool:
         processo = self.lojas.get(nome)
