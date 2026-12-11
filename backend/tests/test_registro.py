@@ -56,6 +56,12 @@ class TestRegistroCSV(unittest.TestCase):
         with open(os.path.join(self.tmp.name, "sub", "log_anterior.csv"), encoding="utf-8") as arquivo:
             self.assertEqual(arquivo.read(), "x,y\n1,2\n")
 
+    def test_falha_de_escrita_nao_sobe(self):
+        # O caminho é um diretório existente: abrir para gravação dá OSError.
+        registro = RegistroCSV(self.tmp.name, ["a", "b", "c"])
+        registro.registrar({"a": 1})
+        registro.registrar({"a": 2})
+
     def test_escrita_concorrente_nao_mistura_linhas(self):
         def escrever(t):
             for i in range(10):
@@ -69,6 +75,9 @@ class TestRegistroCSV(unittest.TestCase):
         linhas = self.ler()
         self.assertEqual(len(linhas), 201)
         self.assertTrue(all(len(linha) == 3 for linha in linhas))
+        pares = [(linha[0], linha[1]) for linha in linhas[1:]]
+        self.assertEqual(len(set(pares)), 200)
+        self.assertEqual(set(pares), {(str(t), str(i)) for t in range(20) for i in range(10)})
 
     def test_campos_exigidos_pelo_enunciado(self):
         for campo in ("servico", "timestamp", "tempo_ms", "timeout", "resultado", "tentativa", "disponivel",

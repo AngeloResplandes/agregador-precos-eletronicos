@@ -9,6 +9,8 @@ Módulo: registro.py (Registro de pesquisas e de eventos de comunicação em CSV
                         disponibilidade). Atende a seção 6.6 do enunciado do T2.
 """
 import csv
+import io
+import logging
 import os
 import threading
 from datetime import datetime
@@ -46,25 +48,33 @@ class RegistroCSV:
             os.replace(self.caminho, f"{base}_anterior{extensao}")
 
     def registrar(self, linha: dict) -> None:
+        """Grava uma linha. Falha de E/S é registrada em log e não sobe para a pesquisa."""
         if not self.caminho:
             return
-        with self._lock:
-            if not self._conferido:
-                self._conferir_cabecalho()
-                self._conferido = True
-            novo = not os.path.exists(self.caminho) or os.path.getsize(self.caminho) == 0
-            with open(self.caminho, "a", newline="", encoding="utf-8") as arquivo:
-                escritor = csv.DictWriter(arquivo, fieldnames=self.campos, extrasaction="ignore")
-                if novo:
-                    escritor.writeheader()
-                escritor.writerow({campo: linha.get(campo, "") for campo in self.campos})
+        try:
+            with self._lock:
+                if not self._conferido:
+                    self._conferir_cabecalho()
+                    self._conferido = True
+                novo = not os.path.exists(self.caminho) or os.path.getsize(self.caminho) == 0
+                with open(self.caminho, "a", newline="", encoding="utf-8") as arquivo:
+                    escritor = csv.DictWriter(arquivo, fieldnames=self.campos, extrasaction="ignore")
+                    if novo:
+                        escritor.writeheader()
+                    escritor.writerow({campo: linha.get(campo, "") for campo in self.campos})
+        except OSError as exc:
+            logging.getLogger("registro").warning("não foi possível gravar em %s: %s", self.caminho, exc)
 
     def ler_ultimas(self, limite: int) -> tuple:
-        """(colunas, até `limite` linhas mais recentes primeiro, total de linhas)."""
+        """(colunas, até `limite` linhas mais recentes primeiro, total de linhas).
+
+        Só a leitura do arquivo fica sob o lock; a interpretação do CSV é feita fora dele.
+        """
         if not self.caminho or not os.path.exists(self.caminho):
             return list(self.campos), [], 0
         with self._lock, open(self.caminho, newline="", encoding="utf-8") as arquivo:
-            leitor = csv.DictReader(arquivo)
-            linhas = list(leitor)
-            colunas = list(leitor.fieldnames or self.campos)
+            texto = arquivo.read()
+        leitor = csv.DictReader(io.StringIO(texto))
+        linhas = list(leitor)
+        colunas = list(leitor.fieldnames or self.campos)
         return colunas, linhas[::-1][:max(limite, 0)], len(linhas)
