@@ -10,13 +10,13 @@ Versão 2.0 — dezembro de 2026
 
 Este documento especifica as duas APIs REST do sistema: a das **lojas** (`loja_server.py`, portas 9001–9004) e a do **backend** (`backend.py`, porta 8080), usada pela interface web e pelo cliente de terminal. Os requisitos atendidos são RF03, RF04, RF06 a RF08, RF10 a RF14 e RNF03 (`01_requisitos.md`). Os mecanismos de tolerância a falhas estão em `04_tolerancia_falhas.md`.
 
-Todos os exemplos foram capturados de uma execução real de `python3 backend.py` (latência de 150 ms por loja). Campos de tempo e o `id_pesquisa` variam a cada execução; listas longas foram encurtadas com `…`.
+Todos os exemplos foram capturados de uma execução real de `python3 backend.py` (latência de 150 ms por loja). Campos de tempo e o `id_pesquisa` variam a cada execução; listas longas foram encurtadas, e os campos omitidos de um objeto são indicados em comentário fora do bloco JSON.
 
 ## 1. Convenções
 
 - O corpo de requisições e respostas é **JSON em UTF-8**, sempre um objeto. Corpo vazio vale `{}`. O cabeçalho `Content-Type` da resposta é `application/json; charset=utf-8`.
 - O servidor responde em **HTTP/1.0**: uma requisição por conexão, e a conexão é fechada depois da resposta (protocolo sem estado, como no Trabalho 1). Cada conexão é atendida por uma thread (`ThreadingHTTPServer`).
-- O corpo de uma requisição tem no máximo **64 KB** (`TAMANHO_MAXIMO_CORPO_HTTP`); acima disso a resposta é HTTP 413. Um cliente que conecta e não envia nada é desconectado depois de 5 s (`TIMEOUT_OCIOSO_SERVIDOR`) com HTTP 408.
+- O corpo de uma requisição tem no máximo **64 KB** (`TAMANHO_MAXIMO_CORPO_HTTP`); acima disso a resposta é HTTP 413. Um cliente que conecta e não envia nada tem a conexão fechada, sem resposta, depois de 5 s (`TIMEOUT_OCIOSO_SERVIDOR`). O HTTP 408 só sai quando os cabeçalhos chegam com `Content-Length` e o corpo não chega a tempo (`servidor_http.py`, ramo `TimeoutError` de `_tratar`).
 - Toda resposta JSON tem o campo `status`. Os erros têm a forma `{"status": "<código>", "detalhe": "<texto>"}`, sem *traceback*.
 - Parâmetros de URL e de corpo inválidos nunca derrubam o servidor: viram `erro_requisicao` (HTTP 400).
 
@@ -142,7 +142,7 @@ O backend serve a API abaixo e, para qualquer `GET` fora de `/api/`, os arquivos
 
 `nao_encontrado` em pesquisa volta com HTTP 200. Um `limite` fora do intervalo é HTTP 400.
 
-**Exemplo: resultado parcial** (`POST /api/consultar` com `{"produto":"rtx 4060","modo":"concorrente"}` enquanto a MagaluTechSim está em `indisponivel`, HTTP 200):
+**Exemplo: resultado parcial** (`POST /api/consultar` com `{"produto":"rtx 4060","modo":"concorrente"}` enquanto a MagaluTechSim está em `indisponivel`, HTTP 200; `melhor_custo_beneficio` e `ofertas_ordenadas` trazem só `fonte`, `preco_total` e o score; os demais campos das ofertas, descritos na seção 4, foram omitidos):
 
 ```json
 {
@@ -171,14 +171,13 @@ O backend serve a API abaixo e, para qualquer `GET` fora de `/api/`, os arquivos
         "preco_total": 1864.0,
         "tentativas": 1,
         "estado_circuito": "fechado",
-        "score_custo_beneficio": 14.6951,
-        "…": "…"
+        "score_custo_beneficio": 14.6951
     },
-    "melhor_custo_beneficio": { "fonte": "KabumSim", "preco_total": 1899.9, "score_custo_beneficio": 17.187, "…": "…" },
+    "melhor_custo_beneficio": { "fonte": "KabumSim", "preco_total": 1899.9, "score_custo_beneficio": 17.187 },
     "ofertas_ordenadas": [
-        { "fonte": "PichauSim", "preco_total": 1864.0, "…": "…" },
-        { "fonte": "TerabyteSim", "preco_total": 1887.9, "…": "…" },
-        { "fonte": "KabumSim", "preco_total": 1899.9, "…": "…" }
+        { "fonte": "PichauSim", "preco_total": 1864.0 },
+        { "fonte": "TerabyteSim", "preco_total": 1887.9 },
+        { "fonte": "KabumSim", "preco_total": 1899.9 }
     ],
     "lojas_sem_produto": [],
     "ocorrencias_ou_falhas": [
@@ -234,7 +233,7 @@ Os `313.82` ms da loja com falha são as esperas de 100 ms e 200 ms entre as tr�
 }
 ```
 
-**Exemplo: circuitos** (`GET /api/circuitos`, HTTP 200; reduzido a duas lojas):
+**Exemplo: circuitos** (`GET /api/circuitos`, HTTP 200; reduzido a duas lojas, as outras duas omitidas):
 
 ```json
 {
@@ -248,7 +247,6 @@ Os `313.82` ms da loja com falha são as esperas de 100 ms e 200 ms entre as tr�
             "tempo_aberto_s": 10.0,
             "reabre_em_s": null
         },
-        "…",
         {
             "nome": "MagaluTechSim",
             "estado": "fechado",
@@ -263,7 +261,7 @@ Os `313.82` ms da loja com falha são as esperas de 100 ms e 200 ms entre as tr�
 
 `reabre_em_s` só é preenchido com o circuito `aberto`: é o tempo que falta para liberar a sonda.
 
-**Exemplo: eventos** (`GET /api/eventos?limite=3`, HTTP 200; as linhas mais novas primeiro, uma delas omitida):
+**Exemplo: eventos** (`GET /api/eventos?limite=3`, HTTP 200; as linhas mais novas primeiro, só a primeira mostrada):
 
 ```json
 {
@@ -284,8 +282,7 @@ Os `313.82` ms da loja com falha são as esperas de 100 ms e 200 ms entre as tr�
             "detalhe": "MagaluTechSim: serviço indisponível (simulação)",
             "estado_circuito": "fechado",
             "disponivel": "False"
-        },
-        "…"
+        }
     ],
     "total": 6
 }
@@ -342,7 +339,7 @@ Resposta de `POST /api/consultar` nos modos `sequencial` e `concorrente`. Em `co
 | `status` | texto | `timeout`, `erro_comunicacao`, `indisponivel`, `circuito_aberto` ou `erro_requisicao` (a loja devolveu 4xx inesperado). |
 | `detalhe` | texto | Motivo legível. |
 | `tempo_loja_ms` | número | Tempo gasto com a loja (0,32 ms com o circuito aberto). |
-| `tentativas` | inteiro | Tentativas feitas; **0** quando o circuito está aberto e a loja nem foi chamada. |
+| `tentativas` | inteiro | Tentativas feitas; **0** quando o circuito está aberto e a loja nem foi chamada, e também quando um defeito inesperado do agregador interrompe a consulta àquela loja. |
 | `estado_circuito` | texto | Estado do circuito da loja depois da chamada. Na falha que abre o circuito já aparece `aberto`. |
 
 ## 5. Registros CSV

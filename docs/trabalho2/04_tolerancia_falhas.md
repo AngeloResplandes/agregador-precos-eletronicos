@@ -45,10 +45,13 @@ resultado final --> circuit breaker (sucesso ou falha) --> resposta da loja
 
 - **2,5 s por tentativa.** A latência normal de uma loja é 150 ms e a maior latência medida no Trabalho 1 foi 500 ms. 2,5 s é mais de 15 vezes o valor normal e, ao mesmo tempo, mantém uma pesquisa concorrente abaixo de 3 s com uma loja travada (RNF04, CA07): as outras três respondem em ~150 ms e a pesquisa espera só pela loja lenta.
 - **Timeout não é repetido.** Uma loja lenta não falhou de forma momentânea; repetir multiplicaria a espera (3 × 2,5 s) sem aumentar a chance de resposta.
-- **Pior caso por loja (limite teórico):** 3 tentativas de 2,5 s mais as esperas de 100 e 200 ms = 3 × 2,5 + 0,1 + 0,2 = **7,8 s**. No modo sequencial, as 4 lojas somam 31,2 s; por isso o cliente espera até `TIMEOUT_CLIENTE` = **40 s**, e não os 30 s do Trabalho 1.
-- O servidor também protege a si mesmo: quem conecta e não envia a requisição é desconectado depois de `TIMEOUT_OCIOSO_SERVIDOR` (5 s).
+- **O prazo é por operação de socket.** Como o `urllib` aplica os 2,5 s à conexão e a cada leitura, e não à resposta inteira, 2,5 s não é um teto rígido: uma loja que respondesse um pedaço a cada 2 s passaria do prazo sem estourá-lo. A simulação não faz isso (ela dorme antes de responder), então ali o prazo vale como o tempo total da tentativa.
+- **Custo de uma loja travada: ≈ 2,5 s.** Timeout não é repetido (acima), logo uma loja travada ocupa uma única tentativa. No modo concorrente a pesquisa dura ≈ 2,5 s; no sequencial, 2,5 s mais o tempo das outras lojas.
+- **Pior caso por loja (teórico): 7,8 s.** Vale só se as três tentativas falharem de forma transitória (conexão recusada ou encerrada, 503) perto do prazo, cada uma gastando quase os 2,5 s: 3 × 2,5 + 0,1 + 0,2 = 7,8 s. É um limite de projeto, e a simulação não o produz: o 503 e a conexão recusada voltam em milissegundos, e a lentidão vira timeout, que não é repetido.
+- **`TIMEOUT_CLIENTE` = 40 s (`config.py`).** O prazo do cliente deve cobrir uma requisição no pior caso. No modo `comparar` do cliente de terminal (`cliente.py`), uma única requisição faz o backend rodar a pesquisa sequencial e depois a concorrente (`Backend.consultar`). No limite teórico, isso soma 4 × 7,8 = 31,2 s (sequencial) + 7,8 s (concorrente, a loja mais lenta) = **39,0 s**, só 1,0 s abaixo dos 40 s: a margem é apertada, e esse caso extremo não é testado. Com o que a simulação produz, a margem é folgada: mesmo com as quatro lojas travadas (timeout sem repetição), o `comparar` leva 4 × 2,5 + 2,5 = 12,5 s, e com uma só loja travada cerca de 3 s (sequencial) mais 2,5 s (concorrente). Se alguém aumentar `--timeout-loja` ou `--tentativas` sem rever `TIMEOUT_CLIENTE`, o `comparar` é o primeiro a estourar o prazo do cliente. É uma limitação assumida: 40 s foi escolhido para cobrir o pior caso de uma requisição simples (31,2 s), e o `comparar` no limite teórico só cabe por 1 s.
+- O servidor também protege a si mesmo: quem conecta e não envia a requisição tem a conexão fechada, sem resposta, depois de `TIMEOUT_OCIOSO_SERVIDOR` (5 s).
 
-**Como demonstrar.** Ligar o modo `atraso` na loja com valor acima do prazo (`PUT /api/lojas/MagaluTechSim/simulacao` com `{"modo":"atraso","atraso_ms":4000}`) e pesquisar: a loja aparece com `timeout` e `tentativas` 1, e a pesquisa termina em cerca de 2,6 s com as outras três ofertas (Exp. 2a e CA07).
+**Como demonstrar.** Ligar o modo `atraso` na loja com valor acima do prazo (`PUT /api/lojas/MagaluTechSim/simulacao` com `{"modo":"atraso","atraso_ms":4000}`) e pesquisar: a loja aparece com `timeout` e `tentativas` 1, e a pesquisa concorrente termina em cerca de 2,6 s com as outras três ofertas (Exp. 3, cenário d, e CA07; o Exp. 2a varre o atraso de uma loja em torno do prazo).
 
 ## 2. Indisponibilidade de serviços (enunciado 6.2)
 
@@ -56,20 +59,20 @@ resultado final --> circuit breaker (sucesso ou falha) --> resposta da loja
 
 | Situação | Detecção | `status` | Repete? | Conta para o circuito? |
 |---|---|---|---|---|
-| Processo parado (porta fechada) | `ConnectionRefusedError` → `ErroConexao` | `erro_comunicacao` | sim | sim |
+| Processo parado (porta fechada) | `ConnectionRefusedError` → `ErroConexao` (que cobre também outros `OSError`, como conexão reiniciada) | `erro_comunicacao` | sim | sim |
 | Loja cai durante a consulta | conexão encerrada sem resposta (`RemoteDisconnected`) → `ErroConexao` | `erro_comunicacao` | sim | sim |
 | Loja lenta ou travada | `TimeoutError` → `ErroTimeout` | `timeout` | **não** | sim |
 | HTTP 503 (indisponível, simulação) | código 503 | `indisponivel` | sim | sim |
-| Resposta 200 malformada: JSON inválido, `status` diferente de `sucesso`, campo da oferta faltando ou de tipo errado | `RespostaInvalida` / `validar_resposta_loja` → `MensagemInvalida` | `erro_comunicacao` | não | sim |
-| Defeito inesperado do agregador com uma loja | exceção em `consultar_todas` | `erro_comunicacao` (só daquela loja) | não | sim |
+| Resposta 200 malformada: JSON inválido, corpo cortado no meio de um 200, `status` diferente de `sucesso`, campo da oferta faltando ou de tipo errado | `RespostaInvalida` / `validar_resposta_loja` → `MensagemInvalida` | `erro_comunicacao` | não | sim |
+| Defeito inesperado do agregador com uma loja | exceção em `consultar_todas` | `erro_comunicacao` (só daquela loja; `tentativas` 0, como no circuito aberto) | não | sim |
 | HTTP 404 `nao_encontrado` | código 404 com `status` correspondente | `nao_encontrado` | não | **não** (a loja está viva) |
 | Outro 4xx | código 400–499 | `erro_requisicao` | não | **não** |
 | Outro 5xx (ex.: 500) | código ≥ 500 | `erro_comunicacao` | não | sim |
 | Circuito aberto | `CircuitBreaker.permitir()` devolve `None` | `circuito_aberto` | — (nem é chamada) | — |
 
-A regra para repetir é objetiva: só vale a pena tentar de novo o que pode ser momentâneo (conexão recusada ou encerrada, 503). Uma resposta 4xx ou inválida daria o mesmo resultado na repetição, e um timeout já custou o prazo inteiro. O 503 também é repetido porque a falha intermitente simulada é exatamente isso. Um defeito inesperado do agregador com uma loja vira `erro_comunicacao` só daquela loja: o `Agregador.consultar_todas` captura a exceção de cada thread, e a pesquisa segue com as demais lojas (CA17).
+A regra para repetir é objetiva: só vale a pena tentar de novo o que pode ser momentâneo (conexão recusada, encerrada ou reiniciada, 503). Um corpo cortado num 200 vira resposta inválida e não é repetido. Uma resposta 4xx ou inválida daria o mesmo resultado na repetição, e um timeout já custou o prazo inteiro. O 503 também é repetido porque a falha intermitente simulada é exatamente isso. Um defeito inesperado do agregador com uma loja vira `erro_comunicacao` só daquela loja: o `Agregador.consultar_todas` captura a exceção de cada thread, e a pesquisa segue com as demais lojas (CA17).
 
-**Como demonstrar.** `POST /api/lojas/MagaluTechSim/derrubar` (processo parado), `PUT .../simulacao` com `indisponivel` (503) ou `atraso` acima de 2,5 s (timeout); em cada caso o `status` e o `detalhe` aparecem em `ocorrencias_ou_falhas` (Exp. 3).
+**Como demonstrar.** `POST /api/lojas/MagaluTechSim/derrubar` (processo parado), `PUT .../simulacao` com `indisponivel` (503) ou `atraso` acima de 2,5 s (timeout); em cada caso o `status` e o `detalhe` aparecem em `ocorrencias_ou_falhas` (Exp. 3, cenários a a d).
 
 ## 3. Retry (enunciado 6.3)
 
@@ -112,15 +115,15 @@ A pesquisa saiu completa (`resultado_parcial` falso, 4 ofertas). Os 469 ms são 
 
 **Como foi implementado.** `CircuitBreaker` em `resiliencia.py`: uma instância por loja (criada em `Agregador.__init__`), **thread-safe** com um `threading.Lock`, porque várias pesquisas usam a mesma loja ao mesmo tempo. A API é `permitir()`, `registrar_sucesso(ficha)`, `registrar_falha(ficha)`, a propriedade `estado` e `resumo()`.
 
-- **O que conta.** O disjuntor é alimentado **depois do retry**: uma pesquisa em que a loja falhou nas 3 tentativas é **uma** falha. `timeout`, `erro_comunicacao` e `indisponivel` contam como falha; uma resposta da loja, mesmo `nao_encontrado` ou 4xx, conta como sucesso (prova de que a loja está viva) e zera o contador. Com limite 3, um soluço isolado não abre o circuito.
+- **O que conta.** O disjuntor é alimentado **depois do retry**: uma pesquisa em que a loja falhou nas 3 tentativas é **uma** falha. `timeout`, `erro_comunicacao` e `indisponivel` contam como falha; uma resposta da loja, mesmo `nao_encontrado` ou 4xx, conta como sucesso (prova de que a loja está viva) e zera o contador. Com limite 3, um soluço isolado não abre o circuito (e o retry já absorve a maioria deles antes que o disjuntor os veja).
 - **Ficha por época.** `permitir()` devolve uma `Ficha` com a *época* do disjuntor, um contador que sobe a cada mudança de estado. O resultado da chamada volta com a ficha, e `registrar_sucesso`/`registrar_falha` **ignoram** (devolvem `False`) uma ficha de época anterior. Sem isso, uma pesquisa lenta, liberada com o circuito fechado, poderia terminar depois que ele abriu e fechá-lo por engano com um sucesso atrasado; ou uma falha atrasada poderia reabrir um circuito que acabou de se recuperar.
 - **A sonda nunca fica presa.** Em `ClienteLoja.chamar`, a execução do retry está num `try/except`: se um defeito inesperado interromper a chamada, o `except` registra a falha no circuito (`registrar_falha(ficha)`) e relança a exceção. Sem isso, uma exceção durante a sonda deixaria `sonda_em_curso` ligado e o circuito travado no meio-aberto para sempre, bloqueando a loja mesmo depois de ela se recuperar.
 - **Registro.** O disjuntor recebe o callback `ao_mudar`, que `Agregador._circuito_mudou` usa para gravar cada mudança de estado em `log_eventos.csv` (`operacao` = `circuit_breaker`, `resultado` = `circuito_<estado>`). O callback roda dentro do lock do disjuntor e por isso só registra, sem consultá-lo.
 - **Aberto vencido.** A propriedade `estado` mostra `meio_aberto` assim que os 10 s passam, mesmo antes de alguém consultar a loja; `resumo()` traz `reabre_em_s` enquanto o circuito está aberto.
 
-**Parâmetros e justificativa.** 3 falhas seguidas é o menor valor que ainda ignora um soluço isolado. 10 s são curtos para a demonstração e longos em relação ao timeout de 2,5 s: dão tempo de ver o circuito aberto na tela e de mostrar que as pesquisas ficaram rápidas.
+**Parâmetros e justificativa.** 3 falhas seguidas é um equilíbrio: como o disjuntor só vê falhas que sobreviveram ao retry, já 2 ignoraria um soluço isolado, mas reagiria a oscilações curtas; valores maiores demoram a proteger o usuário (cada pesquisa com a loja fora custa as 3 tentativas e as esperas). Com 3, o circuito abre na terceira pesquisa ruim, depois de tolerar duas. 10 s são curtos para a demonstração e longos em relação ao timeout de 2,5 s: dão tempo de ver o circuito aberto na tela e de mostrar que as pesquisas ficaram rápidas.
 
-**Como demonstrar (Exp. 4).** Com a MagaluTechSim em `indisponivel`, fazer quatro pesquisas seguidas. Resultado real capturado (falha da loja em cada pesquisa):
+**Como demonstrar.** O Exp. 4 abre o circuito deixando a MagaluTechSim em `atraso` acima do timeout (falhas `timeout`, 3 delas seguidas) e depois a restaura. O exemplo abaixo é outro: foi capturado à mão, com a MagaluTechSim em `indisponivel` (503) e quatro pesquisas seguidas, e não é saída do Exp. 4 (falha da loja em cada pesquisa):
 
 | Pesquisa | `status` | `tentativas` | `tempo_loja_ms` | `estado_circuito` |
 |---|---|---|---|---|
@@ -138,7 +141,7 @@ timestamp,id_pesquisa,servico,operacao,...,resultado,...,detalhe,estado_circuito
 14:36:06.482,,MagaluTechSim,circuit_breaker,...,circuito_fechado,...,meio_aberto -> fechado: a loja respondeu,fechado,True
 ```
 
-Se a sonda falhasse, o circuito voltaria a `aberto` com o motivo `a sonda falhou` e os 10 s recomeçariam (CA11).
+Uma observação sobre a tabela e o log: a falha que abre o circuito (pesquisa 3) aparece com `estado_circuito: aberto` na resposta, que é lida depois de registrada, e com `fechado` na linha de evento da tentativa em `log_eventos.csv`, que guarda o estado no momento do registro. Se a sonda falhasse, o circuito voltaria a `aberto` com o motivo `a sonda falhou` e os 10 s recomeçariam (CA11).
 
 ## 5. Resultados parciais (enunciado 6.5)
 
@@ -201,4 +204,4 @@ Uma falha de gravação (disco cheio, por exemplo) é registrada no log do proce
 
 **Derrubar e subir o processo.** Além da simulação, o avaliador pode parar e iniciar o processo de uma loja (`POST /api/lojas/<nome>/derrubar` e `.../subir`, botões da interface, comandos `derrubar <loja>` e `subir <loja>` do console). Isso exercita a falha real de conexão (`erro_comunicacao`) e a recuperação sem reiniciar o backend (CA05, CA15). Com o backend em `--externo` ele não controla os processos e responde 409 a esses dois pedidos.
 
-**Como demonstrar o roteiro completo (Exp. 3, 4 e 6).** (1) pesquisa normal com 4 ofertas; (2) `indisponivel` na MagaluTechSim: resultado parcial com 3 ofertas e 3 tentativas; (3) mais duas pesquisas: o circuito abre e a loja passa a ser bloqueada com `tentativas` 0; (4) `normal` e espera de 10 s: a sonda fecha o circuito e a MagaluTechSim volta ao resultado; (5) `GET /api/eventos` mostra todo o ciclo.
+**Como demonstrar o roteiro completo (manual; os Exp. 3, 4 e 6 cobrem partes dele).** (1) pesquisa normal com 4 ofertas; (2) `indisponivel` na MagaluTechSim: resultado parcial com 3 ofertas e 3 tentativas; (3) mais duas pesquisas: o circuito abre e a loja passa a ser bloqueada com `tentativas` 0; (4) `normal` e espera de 10 s: a sonda fecha o circuito e a MagaluTechSim volta ao resultado; (5) `GET /api/eventos` mostra todo o ciclo.
