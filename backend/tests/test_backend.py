@@ -85,6 +85,10 @@ class TestBackend(unittest.TestCase):
             with self.subTest(corpo=corpo):
                 self.assertEqual(self.api("POST", "/api/consultar", corpo)[0], 400)
         self.assertEqual(self.api("POST", "/api/consultar", bruto=b"{")[0], 400)
+        surrogate = b'{"produto": "ssd\\ud800", "clientes": 1}'  # JSON válido, texto que não codifica em UTF-8
+        for rota in ("/api/consultar", "/api/carga"):
+            with self.subTest(rota=rota):
+                self.assertEqual(self.api("POST", rota, bruto=surrogate)[0], 400)
 
     def test_nao_encontrado_volta_200(self):
         codigo, corpo = self.api("POST", "/api/consultar", {"produto": "geladeira"})
@@ -147,7 +151,7 @@ class TestBackend(unittest.TestCase):
                 self.assertEqual(self.api("GET", f"/api/log?limite={limite}")[0], 400)
 
     def test_interface_compilada(self):
-        for rota in ("/", "/qualquer/rota"):
+        for rota in ("/", "/qualquer/rota", "/%00", "/a%00b.js"):  # byte nulo: realpath lança ValueError
             self.assertEqual(self.api("GET", rota), (200, b"<h1>interface</h1>"))
         self.assertEqual(self.api("GET", "/api/inexistente")[0], 404)
 

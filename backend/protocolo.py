@@ -77,6 +77,10 @@ def validar_pesquisa(req: dict, modos=MODOS_VALIDOS) -> tuple:
     produto = req.get("produto")
     if not isinstance(produto, str) or not produto.strip():
         raise ValueError("campo 'produto' obrigatório e não vazio")
+    try:
+        produto.encode("utf-8")  # um surrogate solto ("\ud800") é JSON válido, mas não vira URL nem CSV
+    except UnicodeEncodeError:
+        raise ValueError("campo 'produto' com caractere inválido (não codifica em UTF-8)") from None
     modo = str(req.get("modo", MODO_CONCORRENTE)).lower()
     if modo not in modos:
         raise ValueError(f"modo inválido: {modo!r}; use {list(modos)}")

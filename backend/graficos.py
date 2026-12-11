@@ -7,6 +7,7 @@ Requer matplotlib (pip install -r requirements.txt).
 Uso:
     python experimentos.py && .venv/bin/python graficos.py
 """
+import argparse
 import csv
 import os
 import sys
@@ -226,7 +227,9 @@ def g7_recuperacao():
     salvar(fig, "g7_recuperacao.png")
 
 
-def main():
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Gera os gráficos g1..g7 (PNG) a partir dos CSVs de resultados/.")
+    parser.parse_args(argv)
     try:
         for grafico in (g1_normal, g2_latencia_uma_loja, g3_latencia_todas, g4_indisponibilidade,
                         g5_circuit_breaker, g6_simultaneas, g7_recuperacao):

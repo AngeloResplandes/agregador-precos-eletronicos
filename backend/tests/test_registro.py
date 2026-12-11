@@ -62,6 +62,11 @@ class TestRegistroCSV(unittest.TestCase):
         registro.registrar({"a": 1})
         registro.registrar({"a": 2})
 
+    def test_texto_que_nao_codifica_nao_sobe(self):
+        self.registro.registrar({"a": "ssd\ud800"})  # surrogate solto: UnicodeEncodeError (ValueError)
+        self.registro.registrar({"a": "ok"})
+        self.assertEqual(self.ler()[-1], ["ok", "", ""])
+
     def test_escrita_concorrente_nao_mistura_linhas(self):
         def escrever(t):
             for i in range(10):

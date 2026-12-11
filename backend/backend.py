@@ -225,7 +225,10 @@ class Backend:
         """Arquivo do build da interface (frontend/dist); rotas desconhecidas caem no index.html."""
         if self.diretorio_estatico:
             raiz = os.path.realpath(self.diretorio_estatico)
-            alvo = os.path.realpath(os.path.join(raiz, req.caminho.lstrip("/")))
+            try:
+                alvo = os.path.realpath(os.path.join(raiz, req.caminho.lstrip("/")))
+            except ValueError:  # byte nulo no caminho (GET /%00): trata como caminho inválido
+                alvo = ""
             if alvo.startswith(raiz + os.sep) and os.path.isfile(alvo):
                 return 200, Arquivo(alvo, tipo_do_arquivo(alvo))
             indice = os.path.join(raiz, "index.html")

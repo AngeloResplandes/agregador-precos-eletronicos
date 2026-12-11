@@ -1,4 +1,4 @@
-# Dependências opcionais: o sistema (lojas, agregador, cliente, gateway e testes) usa só a biblioteca padrão.
+# Dependências opcionais: o sistema (lojas, backend, agregador, cliente e testes) usa só a biblioteca padrão.
 # Instalação (em backend/): python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 # gráficos dos experimentos (graficos.py)

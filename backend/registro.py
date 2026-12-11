@@ -62,7 +62,7 @@ class RegistroCSV:
                     if novo:
                         escritor.writeheader()
                     escritor.writerow({campo: linha.get(campo, "") for campo in self.campos})
-        except OSError as exc:
+        except (OSError, ValueError, csv.Error) as exc:  # ValueError inclui UnicodeEncodeError
             logging.getLogger("registro").warning("não foi possível gravar em %s: %s", self.caminho, exc)
 
     def ler_ultimas(self, limite: int) -> tuple:

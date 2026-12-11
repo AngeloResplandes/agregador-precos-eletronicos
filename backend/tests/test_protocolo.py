@@ -20,7 +20,8 @@ class TestValidacao(unittest.TestCase):
     def test_validar_pesquisa_recusa(self):
         for req in ({}, {"produto": " "}, {"produto": 1}, {"produto": "ssd", "modo": "comparar"},
                     {"produto": "ssd", "criterio": "nome"}, {"produto": "ssd", "atraso_ms": True},
-                    {"produto": "ssd", "atraso_ms": 1.5}, {"produto": "ssd", "atraso_ms": 10_001}):
+                    {"produto": "ssd", "atraso_ms": 1.5}, {"produto": "ssd", "atraso_ms": 10_001},
+                    {"produto": "ssd\ud800"}):  # surrogate solto: JSON válido, mas não codifica em UTF-8
             with self.subTest(req=req), self.assertRaises(ValueError):
                 protocolo.validar_pesquisa(req)
 
