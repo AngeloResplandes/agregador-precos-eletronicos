@@ -33,15 +33,41 @@ def _chamar(metodo: str, url: str, rota: str, corpo=None, timeout: float = TIMEO
         codigo, resposta = requisitar_json(metodo, url + rota, corpo, timeout)
     except ErroTimeout:
         raise ErroCliente(f"o backend não respondeu em {timeout:g} s") from None
-    except ErroConexao:
-        raise ErroCliente(f"backend indisponível em {url} (conexão recusada). Ele foi iniciado? "
+    except ErroConexao as exc:
+        raise ErroCliente(f"backend indisponível em {url} ({exc}). Ele foi iniciado? "
                           "(python3 backend.py)") from None
     except ErroTransporte as exc:
         raise ErroCliente(f"resposta inválida do backend: {exc}") from None
     if codigo >= 400:
-        raise ErroCliente(f"o backend recusou a requisição (HTTP {codigo}, {resposta.get('status')}): "
-                          f"{resposta.get('detalhe')}")
+        if "status" not in resposta and "detalhe" not in resposta:
+            raise ErroCliente(f"o backend recusou a requisição (HTTP {codigo}: resposta sem detalhe)")
+        raise ErroCliente(f"o backend recusou a requisição (HTTP {codigo}, {resposta.get('status', '-')}): "
+                          f"{resposta.get('detalhe', '-')}")
     return resposta
+
+
+_CAMPOS_PESQUISA = ("status", "id_pesquisa", "produto_pesquisado", "modo_execucao", "criterio_ordenacao",
+                    "tempo_total_ms", "total_lojas_consultadas", "total_lojas_responderam",
+                    "ofertas_ordenadas", "lojas_sem_produto", "ocorrencias_ou_falhas")
+_CAMPOS_LISTA = ("ofertas_ordenadas", "lojas_sem_produto", "ocorrencias_ou_falhas")
+
+
+def _exigir(corpo, campos, listas=()) -> None:
+    """Confere que a resposta do backend é um objeto com os campos (e listas) que o cliente vai ler."""
+    if not isinstance(corpo, dict):
+        raise ErroCliente("resposta inválida do backend: não é um objeto JSON")
+    for campo in campos:
+        if campo not in corpo:
+            raise ErroCliente(f"resposta inválida do backend: falta '{campo}'")
+    for campo in listas:
+        if not isinstance(corpo[campo], list):
+            raise ErroCliente(f"resposta inválida do backend: '{campo}' deve ser uma lista")
+
+
+def _validar_pesquisa(corpo) -> None:
+    _exigir(corpo, _CAMPOS_PESQUISA, _CAMPOS_LISTA)
+    if corpo["ofertas_ordenadas"]:
+        _exigir(corpo, ("menor_preco", "melhor_custo_beneficio"))
 
 
 def montar_pedido(produto: str, modo: str, criterio: str = protocolo.CRITERIO_PRECO, atraso_ms=None) -> dict:
@@ -54,11 +80,20 @@ def montar_pedido(produto: str, modo: str, criterio: str = protocolo.CRITERIO_PR
 def consultar(produto: str, modo: str = protocolo.MODO_COMPARAR, criterio: str = protocolo.CRITERIO_PRECO,
               atraso_ms=None, url: str = URL_BACKEND, timeout: float = TIMEOUT_CLIENTE) -> dict:
     """POST /api/consultar. Em 'comparar' o backend devolve {sequencial, concorrente, speedup}."""
-    return _chamar("POST", url, "/api/consultar", montar_pedido(produto, modo, criterio, atraso_ms), timeout)
+    corpo = _chamar("POST", url, "/api/consultar", montar_pedido(produto, modo, criterio, atraso_ms), timeout)
+    if modo == protocolo.MODO_COMPARAR:
+        _exigir(corpo, (*protocolo.MODOS_VALIDOS, "speedup"))
+        for m in protocolo.MODOS_VALIDOS:
+            _validar_pesquisa(corpo[m])
+    else:
+        _validar_pesquisa(corpo)
+    return corpo
 
 
 def listar_produtos(url: str = URL_BACKEND) -> dict:
-    return _chamar("GET", url, "/api/produtos")
+    corpo = _chamar("GET", url, "/api/produtos")
+    _exigir(corpo, ("produtos",), ("produtos",))
+    return corpo
 
 
 def disparar_clientes_simultaneos(n: int, pedido: dict, url: str = URL_BACKEND,
@@ -81,6 +116,8 @@ def disparar_clientes_simultaneos(n: int, pedido: dict, url: str = URL_BACKEND,
             parciais[i] = bool(_chamar("POST", url, "/api/consultar", pedido, timeout).get("resultado_parcial"))
         except ErroCliente as exc:
             falhas[i] = str(exc)
+        except Exception as exc:  # defeito inesperado: o cliente conta como falha, nunca como sucesso
+            falhas[i] = f"falha inesperada: {type(exc).__name__}: {exc}"
         tempos[i] = protocolo.ms_desde(inicio)
 
     threads = [threading.Thread(target=cliente, args=(i,)) for i in range(n)]
@@ -214,6 +251,12 @@ def main(argv=None) -> int:
     except ErroCliente as exc:
         print(f"[ERRO] {exc}", file=sys.stderr)
         return 1
+    except (KeyError, TypeError, ValueError) as exc:
+        print(f"[ERRO] resposta inesperada do backend: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\n[!] interrompido", file=sys.stderr)
+        return 130
     return 0
 
 

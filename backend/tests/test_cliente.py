@@ -7,6 +7,7 @@ import contextlib
 import io
 import threading
 import unittest
+from unittest import mock
 
 from apoio import porta_livre
 from cliente import ErroCliente, consultar, disparar_clientes_simultaneos, main, montar_pedido
@@ -43,6 +44,10 @@ class TestCliente(unittest.TestCase):
                 cls.pedidos.append(corpo)
             if corpo.get("produto") == "recusar":
                 return 400, {"status": "erro_requisicao", "detalhe": "produto inválido"}
+            if corpo.get("produto") == "incompleto":
+                return 200, {}
+            if corpo.get("produto") == "semdetalhe":
+                return 502, {}
             if corpo.get("modo") == "comparar":
                 return 200, {"status": "sucesso", "modo_execucao": "comparar", "speedup": 4.0,
                              "sequencial": {**resposta(corpo, "sequencial"), "tempo_total_ms": 40.0},
@@ -110,6 +115,31 @@ class TestCliente(unittest.TestCase):
         self.assertEqual(codigo, 1)
         self.assertIn("[ERRO]", erros.getvalue())
         self.assertNotIn("Traceback", erros.getvalue())
+
+    def test_resposta_200_incompleta_vira_erro_sem_traceback(self):
+        for modo in ("concorrente", "comparar"):
+            with self.assertRaisesRegex(ErroCliente, "resposta inválida do backend"):
+                consultar("incompleto", modo, url=self.url)
+        erros = io.StringIO()
+        with contextlib.redirect_stderr(erros), contextlib.redirect_stdout(io.StringIO()):
+            codigo = main(["incompleto", "--url", self.url])
+        self.assertEqual(codigo, 1)
+        self.assertIn("[ERRO]", erros.getvalue())
+        self.assertNotIn("Traceback", erros.getvalue())
+
+    def test_falha_inesperada_na_carga_e_contada(self):
+        efeitos = [{}, RuntimeError("quebrou"), {}]
+        with mock.patch("cliente._chamar", side_effect=efeitos):
+            lote = disparar_clientes_simultaneos(3, montar_pedido("ssd", "concorrente"), self.url)
+        com_falha = [f for f in lote["falhas"] if f is not None]
+        self.assertEqual(com_falha, ["falha inesperada: RuntimeError: quebrou"])
+        self.assertEqual(lote["falhas"].count(None), 2)
+
+    def test_erro_5xx_sem_detalhe(self):
+        with self.assertRaises(ErroCliente) as ctx:
+            consultar("semdetalhe", "concorrente", url=self.url)
+        self.assertIn("HTTP 502", str(ctx.exception))
+        self.assertNotIn("None", str(ctx.exception))
 
     def test_argumentos_invalidos(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
