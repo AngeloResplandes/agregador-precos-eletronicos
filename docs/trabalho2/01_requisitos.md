@@ -89,11 +89,11 @@ Os requisitos se aplicam à interface Web e ao cliente de terminal. Os dois fala
 |---|---|---|
 | **RNF01** | Frontend e backend independentes. | Processos separados; o frontend só conhece a API HTTP (`api.ts`). |
 | **RNF02** | Serviços executam de forma independente. | 1 processo e 1 porta por loja (9001–9004); derrubar uma não afeta as outras (CA05). |
-| **RNF03** | Comunicação pelo protocolo escolhido. | Só HTTP/JSON entre os processos (`test_sistema.py`). |
-| **RNF04** | Mecanismos de timeout. | 2,5 s por tentativa; pesquisa concorrente com uma loja travada termina em menos de 3 s (CA07). |
-| **RNF05** | A indisponibilidade de um serviço não interrompe a aplicação. | Resultado parcial com 3 lojas em todos os cenários do Exp. 3 (CA05–CA09). |
+| **RNF03** | Comunicação pelo protocolo escolhido. | Só HTTP/JSON entre os processos; nenhum resto do TCP do T1 (`test_protocolo.TestUtilitarios.test_sem_restos_do_tcp`, `test_sistema.py`). |
+| **RNF04** | Mecanismos de timeout. | 2,5 s por tentativa, sem nova tentativa depois de um timeout (CA07): com uma loja travada, a pesquisa concorrente termina em cerca de 2,5 s (Exp. 3, cenário d). |
+| **RNF05** | A indisponibilidade de um serviço não interrompe a aplicação. | Resultado parcial com as 3 lojas restantes sempre que a loja alvo falha (Exp. 3, cenários a–d; CA05–CA08, CA17); a falha intermitente é superada pelo retry e a pesquisa volta completa (cenário e; CA09). |
 | **RNF06** | Permitir experimentos de desempenho e tolerância a falhas. | `experimentos.py` gera as tabelas e os gráficos dos 6 experimentos. |
-| **RNF07** | Atender vários clientes ao mesmo tempo. | 50 clientes simultâneos sem falhas (CA16, Exp. 5). |
+| **RNF07** | Atender vários clientes ao mesmo tempo. | Clientes simultâneos sem falhas: 10 e 20 nos testes (CA16) e até 50 no Exp. 5. |
 | **RNF08** | Python 3.10+ só com biblioteca padrão; React sem bibliotecas extras. | `requirements.txt` só com matplotlib e python-docx (fora do sistema); `package.json`. |
 | **RNF09** | Interface em pt-BR, acessível e responsiva. | Contraste de pelo menos 4,5:1, controles com `label`, sem rolagem horizontal a 375 px (CA19). |
 
@@ -107,6 +107,7 @@ Os requisitos se aplicam à interface Web e ao cliente de terminal. Os dois fala
 - Identificadores, comentários, mensagens e documentação ficam em português (pt-BR). Constantes de rede, tempo e limites ficam em `config.py` e `protocolo.py`.
 - Uma falha nunca derruba o backend e nunca mostra *traceback* ao usuário, nem na interface nem no console nem no cliente de terminal. Um defeito inesperado de uma loja vira `erro_comunicacao` só daquela loja.
 - A execução é local (`127.0.0.1`).
+- Parâmetros de tolerância a falhas definidos pelo grupo (em `config.py`; justificativa em `04_tolerancia_falhas.md`): timeout de 2,5 s por tentativa; retry de até 3 tentativas, com esperas de 100 ms e 200 ms, só para falha de conexão e HTTP 503 (timeout e resposta inválida não são repetidos); circuit breaker que abre após 3 consultas seguidas com falha, fica aberto 10 s e então libera uma única consulta de teste (sonda).
 
 ## 8. Casos de uso
 
@@ -142,7 +143,7 @@ Os requisitos se aplicam à interface Web e ao cliente de terminal. Os dois fala
 - **Fluxo principal:**
   1. Na aba *Lojas e falhas* (ou no console, ou por `PUT /api/lojas/<nome>/simulacao`), o avaliador escolhe a loja e o modo: atraso, indisponível, intermitente ou voltar ao normal.
   2. O backend repassa a configuração à loja.
-  3. A loja passa a se comportar conforme o modo (atraso artificial, HTTP 503, 503 nas N primeiras tentativas) até a configuração mudar.
+  3. A loja passa a se comportar conforme o modo (atraso artificial, HTTP 503, 503 nas N primeiras consultas recebidas, contando também as repetições do retry) até a configuração mudar.
 - **Fluxos alternativos:**
   - **A1:** loja com o processo parado → a simulação não pode ser aplicada e a interface informa o erro.
   - **A2:** configuração inválida (atraso fora de 0–10000 ms, modo desconhecido) → HTTP 400 com `erro_requisicao`.
@@ -180,18 +181,18 @@ Cada critério é verificado por um teste automatizado (`backend/tests/`) ou, no
 |---|---|---|
 | CA01 | "rtx 4060" com as 4 lojas: menor preço PichauSim, R$ 1.864,00; 4 ofertas | `TestConsolidacao.test_menor_preco_rtx_4060`, `test_sistema.TestRoteiroDaDemonstracao.test_1_consulta_com_todas_as_lojas` |
 | CA02 | Critério custo-benefício ordena por score decrescente | `TestConsolidacao.test_ordenacao_por_custo_beneficio` |
-| CA03 | Produto inexistente: `nao_encontrado`, HTTP 200, sem erro | `TestConsolidacao.test_produto_inexistente`, `test_backend.TestBackend.test_nao_encontrado_volta_200` |
+| CA03 | Produto inexistente: `nao_encontrado`, HTTP 200, sem erro | `test_agregador.TestConsolidacao.test_produto_inexistente`, `test_backend.TestBackend.test_nao_encontrado_volta_200` |
 | CA04 | 4 lojas × 100 ms: sequencial ≥ 400 ms e concorrente < 250 ms | `TestDesempenho.test_concorrente_e_mais_rapido` |
 | CA05 | Processo de uma loja parado: resultado parcial com as outras 3, `erro_comunicacao` após 3 tentativas | `TestFalhas.test_processo_parado_da_resultado_parcial`, `test_sistema.TestRoteiroDaDemonstracao.test_3_interrupcao_e_resultado_parcial` |
 | CA06 | Loja cai durante a consulta: `erro_comunicacao`, 3 tentativas | `TestFalhas.test_loja_cai_durante_a_consulta` |
 | CA07 | Loja lenta: `timeout` sem nova tentativa; a pesquisa conclui com as demais | `TestFalhas.test_loja_lenta_estoura_o_timeout_sem_retry` |
 | CA08 | HTTP 503: `indisponivel` após 3 tentativas | `TestFalhas.test_loja_indisponivel_503` |
 | CA09 | Falha intermitente (2 × 503) superada pelo retry na 3ª tentativa | `TestFalhas.test_falha_intermitente_e_superada_pelo_retry` |
-| CA10 | Circuito abre no limite, bloqueia sem chamar a loja (`tentativas` 0) e fecha após a sonda | `TestCircuitBreaker.test_ciclo_completo`, `test_resiliencia.TestCircuitBreaker.test_sonda_com_sucesso_fecha`, `test_sistema.TestRoteiroDaDemonstracao.test_4_circuit_breaker` |
+| CA10 | Circuito abre após 3 falhas seguidas, bloqueia sem chamar a loja (`tentativas` 0) e fecha após a sonda | `TestCircuitBreaker.test_ciclo_completo`, `test_resiliencia.TestCircuitBreaker.test_sonda_com_sucesso_fecha`, `test_sistema.TestRoteiroDaDemonstracao.test_4_circuit_breaker` |
 | CA11 | Sonda que falha reabre o circuito e reinicia o tempo | `TestCircuitBreaker.test_sonda_que_falha_reabre`, `test_resiliencia.TestCircuitBreaker.test_sonda_com_falha_reabre_e_reinicia_o_tempo` |
-| CA12 | Cada tentativa e cada mudança de circuito vira uma linha de `log_eventos.csv` | `TestRegistros.test_um_evento_por_tentativa`, `TestRegistros.test_timeout_registrado`, `TestRegistros.test_mudancas_do_circuito_registradas` |
+| CA12 | Cada tentativa vira uma linha de `log_eventos.csv`, a abertura do circuito também é registrada, e o backend expõe os circuitos e os eventos | `TestRegistros.test_um_evento_por_tentativa`, `TestRegistros.test_timeout_registrado`, `TestRegistros.test_mudancas_do_circuito_registradas`, `test_backend.TestBackend.test_circuitos`, `test_backend.TestBackend.test_log_e_eventos` |
 | CA13 | Cada pesquisa vira uma linha de `log_pesquisas.csv` com `id_pesquisa` e `resultado_parcial` | `TestRegistros.test_pesquisa_registrada` |
-| CA14 | Simulação liga e desliga pela loja, pelo console e pelo backend | `test_loja.TestLojaREST.test_indisponivel_e_recuperacao`, `test_ambiente.TestAmbiente.test_simular_e_status`, `test_backend.TestBackend.test_simulacao_e_resultado_parcial` |
+| CA14 | Simulação de falhas (atraso artificial, HTTP 503, intermitente) aplicada pela loja, pelo console e pelo backend | `test_loja.TestLojaREST.test_indisponivel_e_recuperacao`, `test_loja.TestLojaREST.test_atraso_simulado`, `test_loja.TestLojaREST.test_intermitente_recupera_sozinha`, `test_sistema.TestRoteiroDaDemonstracao.test_2_latencia_artificial`, `test_ambiente.TestAmbiente.test_simular_e_status`, `test_backend.TestBackend.test_simulacao_e_resultado_parcial` |
 | CA15 | Loja volta a ser consultada sem reiniciar o backend | `test_sistema.TestRoteiroDaDemonstracao.test_5_recuperacao_sem_reiniciar_o_backend`, `test_backend.TestBackendComProcessos.test_derrubar_e_subir` |
 | CA16 | 20 pesquisas simultâneas no agregador e 10/20 clientes HTTP sem falha | `TestDesempenho.test_vinte_pesquisas_simultaneas`, `test_backend.TestBackend.test_carga`, `test_sistema.TestRoteiroDaDemonstracao.test_6_requisicoes_simultaneas` |
 | CA17 | Resposta inválida de uma loja vira falha só daquela loja | `TestFalhas.test_resposta_invalida_da_loja` |
@@ -210,14 +211,14 @@ Os módulos Python ficam em `backend/`; a interface Web, em `frontend/`.
 | RF03 | UC01 | CA01, CA05 | `agregador.py`, `loja_server.py`, `config.py` |
 | RF04 | todos | CA01, CA18 | `servidor_http.py`, `cliente_http.py`, `protocolo.py` |
 | RF05 | UC01, UC02 | CA01, CA02, CA03 | `agregador.py` (`executar_busca`, `calcular_score_custo_beneficio`) |
-| RF06 | UC01 | CA05–CA08, CA17, CA19 | `cliente_http.py` (`ClienteLoja._tentar`), `agregador.py` (`validar_resposta_loja`), `frontend/src/componentes.tsx` |
+| RF06 | UC01 | CA05–CA08, CA17, CA19 | `agregador.py` (`ClienteLoja._tentar`, `validar_resposta_loja`), `cliente_http.py`, `frontend/src/componentes.tsx` |
 | RF07 | UC01 | CA05, CA19 | `agregador.py` (`resultado_parcial`, `lojas_indisponiveis`) |
 | RF08 | UC03 | CA14, CA19 | `simulacao.py`, `loja_server.py`, `backend.py`, `iniciar_servicos.py` (console), `frontend/src/telas/Lojas` |
 | RF09 | UC01 | CA05–CA09 | `resiliencia.py` (`PoliticaRetry`), `cliente_http.py` |
 | RF10 | UC01, UC05 | CA12, CA13 | `registro.py`, `agregador.py` |
 | RF11 | UC01, UC05 | CA10, CA11 | `resiliencia.py` (`CircuitBreaker`) |
 | RF12 | UC04 | CA14, CA15 | `iniciar_servicos.py` (`Ambiente`, `executar_comando`), `backend.py` |
-| RF13 | UC05 | CA19 | `backend.py` (`/api/circuitos`, `/api/eventos`), `frontend/src/telas/Registro` |
+| RF13 | UC05 | CA12, CA19 | `backend.py` (`/api/circuitos`, `/api/eventos`), `frontend/src/telas/Registro` |
 | RF14 | UC06, UC07 | CA16 | `backend.py` (`/api/carga`, `/api/experimentos`), `cliente.py` (`disparar_clientes_simultaneos`), `experimentos.py`, `graficos.py` |
 | RNF01 | todos | CA18 | `frontend/src/api.ts`, `vite.config.ts` (proxy) |
 | RNF02 | UC01, UC04 | CA05, CA15 | `loja_server.py`, `iniciar_servicos.py`, `config.py` |
