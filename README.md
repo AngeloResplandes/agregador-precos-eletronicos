@@ -97,7 +97,7 @@ Os modos são `normal`, `atraso` (campo `atraso_ms`), `indisponivel` e `intermit
 cd backend && python3 -m unittest discover -s tests -v > /tmp/testes.txt 2>&1; tail -n 5 /tmp/testes.txt
 ```
 
-São 172 testes. O `tests/test_sistema.py` sobe processos reais nas portas 8080 e 9001 a 9004 e é pulado se alguma estiver ocupada. Na interface, `npm run build` confere os tipos TypeScript e `npx oxlint src` aponta problemas de código (3 avisos conhecidos). Plano de verificação e matriz com o enunciado em `docs/trabalho2/06_verificacao.md`.
+São 176 testes. O `tests/test_sistema.py` sobe processos reais nas portas 8080 e 9001 a 9004 e é pulado se alguma estiver ocupada. Na interface, `npm run build` confere os tipos TypeScript e `npx oxlint src` aponta problemas de código (3 avisos conhecidos). Plano de verificação e matriz com o enunciado em `docs/trabalho2/06_verificacao.md`.
 
 ### Experimentos e gráficos
 
