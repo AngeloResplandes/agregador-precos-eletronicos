@@ -67,3 +67,16 @@ class ServidorQueDerruba:
 
     def encerrar(self):
         self.sock.close()
+
+
+class Relogio:
+    """Relógio falso para o circuit breaker: o teste avança o tempo sem dormir."""
+
+    def __init__(self, inicio: float = 1000.0):
+        self.agora = inicio
+
+    def __call__(self) -> float:
+        return self.agora
+
+    def avancar(self, segundos: float) -> None:
+        self.agora += segundos
