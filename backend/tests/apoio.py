@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Utilitários compartilhados pelos testes: sobem lojas e agregador em threads (portas efêmeras)."""
+import http.client
+import json
 import logging
 import os
 import socket
@@ -80,3 +82,19 @@ class Relogio:
 
     def avancar(self, segundos: float) -> None:
         self.agora += segundos
+
+
+def chamar(porta: int, metodo: str, rota: str, corpo=None, bruto: bytes = None, timeout: float = 10):
+    """Faz uma requisição HTTP real. Devolve (código, dict) se a resposta for JSON, senão (código, bytes)."""
+    conexao = http.client.HTTPConnection("127.0.0.1", porta, timeout=timeout)
+    try:
+        dados = bruto if bruto is not None else (None if corpo is None else json.dumps(corpo).encode("utf-8"))
+        cabecalhos = {"Content-Type": "application/json"} if dados is not None else {}
+        conexao.request(metodo, rota, body=dados, headers=cabecalhos)
+        resposta = conexao.getresponse()
+        conteudo = resposta.read()
+        if resposta.getheader("Content-Type", "").startswith("application/json") and conteudo:
+            return resposta.status, json.loads(conteudo)
+        return resposta.status, conteudo
+    finally:
+        conexao.close()
