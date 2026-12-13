@@ -1,0 +1,63 @@
+% Dados da capa e da folha de rosto (comuns aos três entregáveis do Trabalho 2).
+% Autores na ordem do enunciado (Grupo VI). Para completar os nomes, edite apenas \autor abaixo.
+\instituicao{%
+  UNIVERSIDADE FEDERAL DO SUL E SUDESTE DO PARÁ -- UNIFESSPA
+  \par
+  FACULDADE DE SISTEMAS DE INFORMAÇÃO -- FACSI
+  \par
+  CURSO DE SISTEMAS DE INFORMAÇÃO}
+\autor{%
+  Youri\\
+  José Miguel\\
+  Mateus Leitão\\
+  Michelangelo\\
+  Ângelo}
+\orientador[Professor:]{Gleison de Oliveira Medeiros}
+\local{Marabá -- PA}
+\data{dezembro de 2026}
+\titulo{Agregador de Preços de Eletrônicos: aplicação Web distribuída com tolerância a falhas}
+\newcommand{\naturezatrabalho}{Trabalho~2 da disciplina Sistemas Distribuídos -- Desenvolvimento de uma Aplicação Web Distribuída com Integração de Serviços e Tolerância a Falhas (Tema~6: Agregador de Preços de Eletrônicos), apresentado ao Curso de Sistemas de Informação da Faculdade de Sistemas de Informação da Universidade Federal do Sul e Sudeste do Pará. Grupo~VI. Versão~2.0.}
+\preambulo{\naturezatrabalho}
+
+% ---------------------------------------------------------------- Acréscimos do T2 ao preâmbulo comum
+% (ficam aqui para não alterar os PDFs do Trabalho 1)
+\graphicspath{{../img/}{../../../backend/resultados/}}
+% Coluna numérica que ocupa a largura restante (cabeçalho quebra em várias linhas)
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
+% Fonte das tabelas e dos gráficos dos experimentos
+\newcommand{\fonteexperimentos}{\fonte{Elaborado pelos autores (2026), a partir de \cod{backend/resultados/}.}}
+% Fonte dos diagramas: \fontediagrama{arquivo} (fonte editável em docs/trabalho2/diagramas/)
+\newcommand{\fontediagrama}[1]{\fonte{Elaborado pelos autores (2026), a partir de \cod{docs/\allowbreak{}trabalho2/\allowbreak{}diagramas/\allowbreak{}#1}.}}
+% JSON, comandos e trechos de texto: monoespaçada pequena, com quebra de linhas longas
+\lstdefinestyle{texto}{language={}, basicstyle=\ttfamily\footnotesize, keywordstyle={},
+  stringstyle={}, commentstyle={}, breaklines=true, breakatwhitespace=false
+  }
+% Páginas só de floats: floats alinhados no topo (e não centralizados na vertical)
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@fpsep}{12pt plus 2fil}
+\setlength{\@fpbot}{0pt plus 1fil}
+\makeatother
+% Mais espaço para floats na página de texto (evita quadros pequenos isolados no fim do capítulo)
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.75}
+% Fonte como última linha de um quadro/tabela longo (xltabular), para não ficar sozinha na página seguinte
+\newcommand{\fontelinha}[2]{\multicolumn{#1}{@{}c@{}}{\rule{0pt}{1.8em}\footnotesize Fonte: #2}}
+\newcommand{\textofonteautores}{Elaborado pelos autores (2026).}
+\newcommand{\textofonteexperimentos}{Elaborado pelos autores (2026), a partir de \cod{backend/resultados/}.}
+% Rodapé invisível das páginas intermediárias, da mesma altura da linha da fonte: assim o xltabular
+% reserva o espaço da fonte e ela nunca vai sozinha para a página seguinte
+\newcommand{\fontevazia}[1]{\multicolumn{#1}{@{}c@{}}{\rule{0pt}{2.0em}\footnotesize\phantom{Fonte: (2026).}}}
+% Legenda de tabela fora de float: quadros e tabelas curtos ficam no ponto do texto em que o .md os põe
+\newfixedcaption{\legendatabela}{table}
+% \begin{fixo} ... \end{fixo}: bloco indivisível (legenda, tabela e fonte juntos), sem flutuar
+\newenvironment{fixo}{\par\begin{center}\begin{minipage}{\textwidth}\centering}{\end{minipage}\end{center}}
+% URLs longas (ex.: link do deck) podem quebrar em qualquer letra ou número
+\makeatletter
+\g@addto@macro{\UrlBreaks}{\do\a\do\b\do\c\do\d\do\e\do\f\do\g\do\h\do\i\do\j\do\k\do\l\do\m
+  \do\n\do\o\do\p\do\q\do\r\do\s\do\t\do\u\do\v\do\w\do\x\do\y\do\z\do\A\do\B\do\C\do\D\do\E
+  \do\F\do\G\do\H\do\I\do\J\do\K\do\L\do\M\do\N\do\O\do\P\do\Q\do\R\do\S\do\T\do\U\do\V\do\W
+  \do\X\do\Y\do\Z\do0\do1\do2\do3\do4\do5\do6\do7\do8\do9}
+\makeatother

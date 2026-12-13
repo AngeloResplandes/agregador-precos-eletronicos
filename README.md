@@ -124,7 +124,7 @@ python3 experimentos.py
 
 ### Documentos do Trabalho 2 (`docs/trabalho2/`)
 
-Os três entregáveis da seção 11 do enunciado (itens 3 a 5), cada um com a versão `.md` e a `.docx` (gerada por `docs/gerar_docx.py`):
+Os três entregáveis da seção 11 do enunciado (itens 3 a 5), cada um em três formatos: `.md` (a fonte), `.docx` (gerado por `docs/gerar_docx.py`) e `.pdf` em normas ABNT (gerado de `docs/trabalho2/latex/*.tex`, classe abnTeX2, que transcrevem os `.md`):
 
 - `01_documentacao_tecnica.md`: introdução, requisitos (RF01–RF14, RNF01–RNF09, casos de uso, critérios de aceitação CA01–CA20, rastreabilidade), arquitetura, modelagem (casos de uso, sequência, circuit breaker), protocolos de comunicação (APIs REST das lojas e do backend, formatos de mensagem, CSVs) e mecanismos de recuperação (timeout, retry, circuit breaker, resultados parciais, registro e simulação, com parâmetros e justificativas).
 - `02_relatorio_experimental.md`: os 6 experimentos, tabelas, gráficos e discussão.
@@ -137,6 +137,12 @@ Para regerar os `.docx` (a partir de `docs/`):
 
 ```bash
 ../backend/.venv/bin/python gerar_docx.py trabalho2/01_documentacao_tecnica.md trabalho2/02_relatorio_experimental.md trabalho2/03_apresentacao_demonstracao.md trabalho2/apoio/verificacao.md
+```
+
+Para regerar os `.pdf` (requer o Tectonic: `brew install tectonic`; ao mudar um `.md`, atualize também o `.tex` correspondente):
+
+```bash
+docs/trabalho2/latex/gerar_pdf.sh
 ```
 
 ### Estrutura

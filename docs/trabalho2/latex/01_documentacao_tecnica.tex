@@ -1,0 +1,1175 @@
+\input{../../latex/abnt_comum}
+\input{dados_trabalho}
+\definirsubtitulo{Documentação Técnica}
+
+\begin{document}
+\selectlanguage{brazil}
+\frenchspacing
+
+% ================================================================= PRÉ-TEXTUAIS
+\pretextual
+\capagrupo
+\folhaderostogrupo
+\listafiguras
+\listaquadros
+\listatabelas
+\sumario
+
+% ================================================================= TEXTUAIS
+\textual
+
+\chapter{Introdução}
+
+Este documento é a documentação técnica do Trabalho 2 (enunciado, seção 11, item 3). Ele traz a introdução ao problema (seção 1), os requisitos (seção 2), a arquitetura distribuída (seção 3), a modelagem (seção 4), os protocolos de comunicação (seção 5) e os mecanismos de recuperação de falhas (seção 6). Os experimentos citados (Exp.~1 a 6), com tabelas, gráficos e análise, estão em \cod{02\_relatorio\_experimental.md}, seção 3; o roteiro da demonstração, em \cod{03\_apresentacao\_demonstracao.md}.
+
+\section{Descrição do problema}
+
+No Trabalho 1, o agregador consultava quatro lojas por sockets TCP e já tolerava uma loja fora do ar. Quem comprava eletrônicos pesquisava pelo terminal ou por uma interface que falava com um gateway local.
+
+Agora a aplicação vira uma aplicação Web. O navegador fala HTTP com um backend, e o backend consulta as lojas, que passam a ser serviços REST independentes. As falhas deixam de ser um caso raro e passam a ser tratadas de propósito. A aplicação precisa lidar com quatro situações:
+
+\begin{itemize}
+  \item \textbf{lentidão:} uma loja demora mais do que o esperado;
+  \item \textbf{indisponibilidade:} o processo da loja está parado ou responde HTTP 503;
+  \item \textbf{falhas repetidas:} a mesma loja falha várias vezes seguidas;
+  \item \textbf{recuperação:} a loja volta a funcionar e precisa voltar a ser consultada, sem reiniciar o backend.
+\end{itemize}
+
+Mesmo com parte das lojas falhando, o usuário deve receber um resultado útil e saber o que deu errado \cite{tanenbaum2007}.
+
+\section{Objetivo do sistema}
+
+Desenvolver uma aplicação Web distribuída que integra frontend, backend e serviços independentes por protocolos usados em aplicações modernas (REST/JSON sobre HTTP, estilo descrito por \citeonline{fielding2000}), com mecanismos de tratamento de falhas, gerenciamento de latência e controle da disponibilidade dos serviços \cite[seção~2.1]{enunciado2026}.
+
+Aplicado ao Tema 6, o sistema:
+
+\begin{itemize}
+  \item recebe a pesquisa de um eletrônico pela interface Web (ou pelo terminal);
+  \item consulta quatro lojas REST independentes, em modo sequencial ou concorrente;
+  \item consolida os resultados e aponta o menor preço total e o melhor custo-benefício;
+  \item continua funcionando quando lojas falham, usando timeout, novas tentativas (retry), circuit breaker e resultados parciais;
+  \item registra em CSV os tempos e as falhas, e permite simular falhas e medir o efeito delas em seis experimentos.
+\end{itemize}
+
+\section{Escopo}
+
+\textbf{Dentro do escopo}
+\begin{itemize}
+  \item Interface Web (Vite + React, em \cod{frontend/\allowbreak{}}).
+  \item Backend REST (\cod{backend/\allowbreak{}backend.py}) que atende a interface e o cliente de terminal.
+  \item Quatro lojas REST, cada uma em processo e porta próprios, com simulador de falhas (atraso, indisponibilidade, intermitência).
+  \item Timeout, retry, circuit breaker por loja e resultados parciais.
+  \item Registros em CSV: uma linha por pesquisa e uma linha por tentativa ou mudança de circuito.
+  \item Cliente de terminal (\cod{backend/\allowbreak{}cliente.py}).
+  \item Seis experimentos com tabelas e gráficos.
+\end{itemize}
+
+\textbf{Fora do escopo}
+\begin{itemize}
+  \item Integração com lojas reais, preços reais ou APIs comerciais.
+  \item Autenticação, carrinho de compras e pagamento.
+  \item Persistência em banco de dados.
+  \item Implantação fora de \cod{127.0.0.1}.
+\end{itemize}
+
+\section{Atores}
+
+\begin{fixo}
+  \legendaquadro{Atores do sistema}\label{qua:atores}
+  \small
+  \begin{tabularx}{\textwidth}{|L{3.4cm}|L{3.3cm}|Y|}
+    \hline
+    \textbf{Ator} & \textbf{Tipo} & \textbf{Descrição} \\ \hline
+    \textbf{Usuário comprador} & Primário (humano) & Pesquisa um produto pela interface Web ou pelo terminal, escolhe o modo e o critério e analisa o resultado \\ \hline
+    \textbf{Avaliador / grupo} & Primário (humano) & Simula falhas nas lojas, derruba e sobe processos, dispara carga, roda os experimentos e acompanha os registros \\ \hline
+    \textbf{Serviço de loja} & Secundário (sistema) & Processo REST independente (4 no total) que responde consultas sobre o seu catálogo \\ \hline
+  \end{tabularx}
+  \fonteautores
+\end{fixo}
+
+O backend é um componente interno, não um ator. Ele intermedia o usuário e as lojas.
+
+\chapter{Requisitos}
+
+\section{Requisitos funcionais}
+
+Os requisitos RF01 a RF10 seguem a seção 8.1 do enunciado. RF11 a RF14 vêm das seções 6.4, 7, 9 e 12 e detalham o circuit breaker, o controle dos processos e a interface de acompanhamento.
+
+\Needspace*{8\baselineskip}
+\legendaquadro{Requisitos funcionais}\label{qua:rf}\nopagebreak
+{\small
+\begin{xltabular}{\textwidth}{|L{1.2cm}|Y|L{2.5cm}|L{4.3cm}|}
+  \hline
+  \textbf{ID} & \textbf{Requisito} & \textbf{Origem} & \textbf{Onde} \\ \hline
+  \endfirsthead
+  \multicolumn{4}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{ID} & \textbf{Requisito} & \textbf{Origem} & \textbf{Onde} \\ \hline
+  \endhead
+  \fontevazia{4}\\
+  \endfoot
+  \fontelinha{4}{\textofonteautores}\\
+  \endlastfoot
+  \textbf{RF01} & Disponibilizar uma interface Web para o usuário. & Enunciado RF01 & \cod{frontend/\allowbreak{}} \\ \hline
+  \textbf{RF02} & Receber pelo frontend pesquisas de produto, com modo (sequencial, concorrente ou comparar) e critério (preço total ou custo-benefício). & Enunciado RF02 & \cod{POST /\allowbreak{}api/\allowbreak{}consultar}, tela Pesquisa \\ \hline
+  \textbf{RF03} & Consultar pelo menos quatro serviços de loja independentes. & Enunciado RF03 & \cod{agregador.py}, \cod{loja\_server.py} \\ \hline
+  \textbf{RF04} & Usar REST/JSON entre frontend, backend e lojas. & Enunciado RF04 & \cod{servidor\_http.py}, \cod{cliente\_http.py} \\ \hline
+  \textbf{RF05} & Consolidar as respostas: menor preço total, melhor custo-benefício e ofertas ordenadas. & Enunciado RF05 & \cod{Agregador.\allowbreak{}executar\_busca} \\ \hline
+  \textbf{RF06} & Identificar serviços indisponíveis (processo parado, HTTP 503, timeout, resposta inválida) e informar o motivo. & Enunciado RF06 & \cod{ClienteLoja.\_tentar}, \cod{AlertasConsulta} \\ \hline
+  \textbf{RF07} & Apresentar resultados parciais quando parte das lojas falhar. & Enunciado RF07 & \cod{resultado\_parcial}, \cod{lojas\_indisponiveis} \\ \hline
+  \textbf{RF08} & Permitir simular atraso artificial, indisponibilidade, falha intermitente e recuperação em cada loja, ativando e desativando durante os testes. & Enunciado RF08 e seção 7 & \cod{simulacao.py}, \cod{PUT /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}simulacao}, tela Lojas e falhas, console \\ \hline
+  \textbf{RF09} & Fazer novas tentativas de comunicação nas falhas transitórias. & Enunciado RF09 & \cod{PoliticaRetry} \\ \hline
+  \textbf{RF10} & Registrar os tempos de resposta e as falhas de cada serviço. & Enunciado RF10 e seção 6.6 & \cod{log\_pesquisas.csv}, \cod{log\_eventos.csv} \\ \hline
+  \textbf{RF11} & Aplicar um circuit breaker por loja: abrir após falhas seguidas, bloquear temporariamente e testar a recuperação. & Seção 6.4 & \cod{CircuitBreaker} \\ \hline
+  \textbf{RF12} & Derrubar e subir o processo de uma loja pela interface, pelo console e pela API. Com o backend em modo \cod{--externo}, a simulação continua disponível, mas ele não derruba nem sobe processos. & Seções 7 e 12 & \cod{Ambiente}, \cod{POST /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}derrubar|\allowbreak{}subir}, console de \cod{iniciar\_servicos.py} \\ \hline
+  \textbf{RF13} & Mostrar o registro de falhas e o estado dos circuitos na interface. & Seções 6.6 e 12 & aba Registro de falhas \\ \hline
+  \textbf{RF14} & Disparar N clientes simultâneos e mostrar os resultados dos experimentos. & Seção 9 & \cod{POST /\allowbreak{}api/\allowbreak{}carga}, abas Teste de carga e Experimentos e log \\ \hline
+\end{xltabular}}
+
+Os requisitos se aplicam à interface Web e ao cliente de terminal. Os dois falam com o mesmo backend, por HTTP.
+
+\section{Requisitos não funcionais}
+
+\Needspace*{8\baselineskip}
+\legendaquadro{Requisitos não funcionais}\label{qua:rnf}\nopagebreak
+{\small
+\begin{xltabular}{\textwidth}{|L{1.4cm}|L{4.0cm}|Y|}
+  \hline
+  \textbf{ID} & \textbf{Requisito} & \textbf{Métrica / verificação} \\ \hline
+  \endfirsthead
+  \multicolumn{3}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{ID} & \textbf{Requisito} & \textbf{Métrica / verificação} \\ \hline
+  \endhead
+  \fontevazia{3}\\
+  \endfoot
+  \fontelinha{3}{\textofonteautores}\\
+  \endlastfoot
+  \textbf{RNF01} & Frontend e backend independentes. & Processos separados; o frontend só conhece a API HTTP (\cod{api.ts}). \\ \hline
+  \textbf{RNF02} & Serviços executam de forma independente. & 1 processo e 1 porta por loja (9001--9004); derrubar uma não afeta as outras (CA05). \\ \hline
+  \textbf{RNF03} & Comunicação pelo protocolo escolhido. & Só HTTP/JSON entre os processos; nenhum resto do TCP do T1 (\cod{test\_protocolo.\allowbreak{}TestUtilitarios.\allowbreak{}test\_sem\_restos\_do\_tcp}, \cod{test\_sistema.py}). \\ \hline
+  \textbf{RNF04} & Mecanismos de timeout. & 2,5~s por tentativa, sem nova tentativa depois de um timeout (CA07): com uma loja travada, a pesquisa concorrente termina em cerca de 2,5~s (Exp.~3, cenário d). \\ \hline
+  \textbf{RNF05} & A indisponibilidade de um serviço não interrompe a aplicação. & Resultado parcial com as 3 lojas restantes sempre que a loja alvo falha (Exp.~3, cenários a--d; CA05--CA08, CA17); a falha intermitente é superada pelo retry e a pesquisa volta completa (cenário e; CA09). \\ \hline
+  \textbf{RNF06} & Permitir experimentos de desempenho e tolerância a falhas. & \cod{experimentos.py} gera as tabelas e os gráficos dos 6 experimentos. \\ \hline
+  \textbf{RNF07} & Atender vários clientes ao mesmo tempo. & Clientes simultâneos sem falhas: 10 e 20 nos testes (CA16) e até 50 no Exp.~5. \\ \hline
+  \textbf{RNF08} & Python 3.10+ só com biblioteca padrão; React sem bibliotecas extras. & \cod{requirements.txt} só com matplotlib e python-docx (fora do sistema); \cod{package.\allowbreak{}json}. \\ \hline
+  \textbf{RNF09} & Interface em pt-BR, acessível e responsiva. & Contraste de pelo menos 4,5:1, controles com \cod{label}, sem rolagem horizontal a 375~px (CA19). \\ \hline
+\end{xltabular}}
+
+\section{Restrições}
+
+\begin{itemize}
+  \item A linguagem do backend é Python 3.10 ou superior, só com a biblioteca padrão. O \cod{matplotlib} aparece apenas em \cod{graficos.py} e o \cod{python-docx} apenas em \cod{docs/\allowbreak{}gerar\_docx.py}. Não há Flask, FastAPI nem \cod{requests}. O frontend usa só React.
+  \item A comunicação entre navegador, backend e lojas é REST/JSON sobre HTTP real (alternativa A do enunciado). Fora dos testes unitários, nenhum componente chama outro em memória: tudo passa pela rede.
+  \item São quatro lojas, cada uma em processo e porta próprios (9001 a 9004). O backend usa a porta 8080.
+  \item A concorrência usa \cod{threading}, sem \cod{asyncio} e sem \cod{multiprocessing}.
+  \item Os dados são simulados, em \cod{backend/\allowbreak{}dados/\allowbreak{}lojas/\allowbreak{}*.\allowbreak{}json}. O menor preço de ``rtx 4060'' continua sendo o da PichauSim, R\$~1.864,00.
+  \item Identificadores, comentários, mensagens e documentação ficam em português (pt-BR). Constantes de rede, tempo e limites ficam em \cod{config.py} e \cod{protocolo.py}.
+  \item Uma falha nunca derruba o backend e nunca mostra \textit{traceback} ao usuário, nem na interface nem no console nem no cliente de terminal. Um defeito inesperado de uma loja vira \cod{erro\_comunicacao} só daquela loja.
+  \item A execução é local (\cod{127.0.0.1}).
+  \item Parâmetros de tolerância a falhas definidos pelo grupo (em \cod{config.py}; justificativa na seção 6): timeout de 2,5~s por tentativa; retry de até 3 tentativas, com esperas de 100~ms e 200~ms, só para falha de conexão e HTTP 503 (timeout e resposta inválida não são repetidos); circuit breaker que abre após 3 consultas seguidas com falha, fica aberto 10~s e então libera uma única consulta de teste (sonda).
+\end{itemize}
+
+\section{Casos de uso}
+
+O diagrama UML dos casos de uso \cite{sommerville2015} está na seção 4.1.
+
+\textbf{UC01 --- Pesquisar produto}
+
+\begin{itemize}
+  \item \textbf{Ator:} Usuário comprador · \textbf{Requisitos:} RF01--RF07, RF09--RF11, RNF01--RNF05
+  \item \textbf{Inclui:} ``Consultar lojas com timeout e retry'', que por sua vez inclui ``Aplicar circuit breaker'' e ``Registrar eventos e tempos''.
+  \item \textbf{Pré-condição:} backend e lojas em execução.
+  \item \textbf{Fluxo principal:}
+  \begin{enumerate}
+    \item O usuário informa o produto, o modo e o critério.
+    \item A interface (ou o cliente de terminal) envia \cod{POST /\allowbreak{}api/\allowbreak{}consultar} ao backend.
+    \item O backend consulta as 4 lojas (sequencial ou concorrente). Para cada loja, o circuit breaker decide se a chamada é permitida; se for, a chamada tem timeout de 2,5~s e, em falha transitória, até 3 tentativas.
+    \item Cada tentativa e cada mudança de circuito viram uma linha em \cod{log\_eventos.csv}.
+    \item O backend ordena as ofertas, identifica o menor preço e o melhor custo-benefício, e registra a pesquisa em \cod{log\_pesquisas.csv}.
+    \item A interface mostra os destaques, os tempos por loja, a tabela de ofertas e os alertas.
+  \end{enumerate}
+  \item \textbf{Fluxos alternativos:}
+  \begin{itemize}
+    \item \textbf{A1:} produto inexistente $\rightarrow$ as lojas respondem \cod{nao\_encontrado}, o backend devolve HTTP 200 com \cod{status} \cod{nao\_encontrado} e a interface informa que não há ofertas.
+    \item \textbf{A2:} uma ou mais lojas falham (processo parado, HTTP 503, timeout, resposta inválida ou circuito aberto) $\rightarrow$ \textbf{extensão ``Montar resultado parcial''}: o resultado usa as lojas que responderam, marca \cod{resultado\_parcial} e lista as lojas indisponíveis com o motivo e o número de tentativas.
+    \item \textbf{A3:} todas as lojas falham $\rightarrow$ \cod{status} \cod{nao\_encontrado}, sem ofertas, com todas as falhas listadas; o backend continua no ar.
+    \item \textbf{A4:} parâmetro inválido $\rightarrow$ HTTP 400 com \cod{erro\_requisicao} e o motivo.
+    \item \textbf{A5:} backend fora do ar $\rightarrow$ a interface e o cliente de terminal mostram mensagem amigável, sem \textit{traceback}.
+  \end{itemize}
+  \item \textbf{Pós-condição:} a pesquisa está registrada em \cod{log\_pesquisas.csv} e os estados dos circuitos estão atualizados.
+\end{itemize}
+
+\textbf{UC02 --- Comparar sequencial $\times$ concorrente}
+
+\begin{itemize}
+  \item \textbf{Ator:} Usuário comprador · \textbf{Requisitos:} RF02, RF05, RF10
+  \item \textbf{Pré-condição:} backend e lojas em execução.
+  \item \textbf{Fluxo principal:} o usuário escolhe o modo ``comparar''. O backend executa o UC01 nos dois modos e devolve os dois resultados e o speedup. A interface mostra os dois tempos e o ganho.
+  \item \textbf{Fluxo alternativo:} se uma loja falhar, cada modo traz o seu próprio resultado parcial.
+  \item \textbf{Pós-condição:} as duas execuções estão registradas em \cod{log\_pesquisas.csv}.
+\end{itemize}
+
+\textbf{UC03 --- Simular falha em uma loja}
+
+\begin{itemize}
+  \item \textbf{Ator:} Avaliador · \textbf{Requisitos:} RF08
+  \item \textbf{Pré-condição:} lojas em execução.
+  \item \textbf{Fluxo principal:}
+  \begin{enumerate}
+    \item Na aba \textit{Lojas e falhas} (ou no console, ou por \cod{PUT /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}simulacao}), o avaliador escolhe a loja e o modo: atraso, indisponível, intermitente ou voltar ao normal.
+    \item O backend repassa a configuração à loja.
+    \item A loja passa a se comportar conforme o modo (atraso artificial, HTTP 503, 503 nas N primeiras consultas recebidas, contando também as repetições do retry) até a configuração mudar.
+  \end{enumerate}
+  \item \textbf{Fluxos alternativos:}
+  \begin{itemize}
+    \item \textbf{A1:} loja com o processo parado $\rightarrow$ a simulação não pode ser aplicada e a interface informa o erro.
+    \item \textbf{A2:} configuração inválida (atraso fora de 0--10000~ms, modo desconhecido) $\rightarrow$ HTTP 400 com \cod{erro\_requisicao}.
+  \end{itemize}
+  \item \textbf{Pós-condição:} a próxima pesquisa reflete o comportamento simulado.
+\end{itemize}
+
+\textbf{UC04 --- Derrubar e subir um serviço}
+
+\begin{itemize}
+  \item \textbf{Ator:} Avaliador · \textbf{Requisitos:} RF12
+  \item \textbf{Pré-condição:} backend iniciado em modo padrão (ele sobe as lojas), ou lojas iniciadas por \cod{iniciar\_servicos.py}.
+  \item \textbf{Fluxo principal:} pela aba \textit{Lojas e falhas}, por \cod{POST /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}derrubar|\allowbreak{}subir} ou pelos comandos \cod{derrubar} e \cod{subir} do console, o avaliador encerra ou reinicia o processo de uma loja. Depois de subir, a loja volta a ser consultada sem reiniciar o backend.
+  \item \textbf{Fluxos alternativos:}
+  \begin{itemize}
+    \item \textbf{A1:} a loja já está no estado pedido $\rightarrow$ HTTP 409 (ou mensagem \cod{[!]} no console).
+    \item \textbf{A2:} backend em modo \cod{--externo} $\rightarrow$ ele não controla processos e responde 409 a esses pedidos; a simulação de falhas (UC03) continua funcionando. Os processos são derrubados e subidos pelo console de \cod{iniciar\_servicos.py}.
+  \end{itemize}
+  \item \textbf{Pós-condição:} o estado da loja (no ar ou parada) aparece na interface.
+\end{itemize}
+
+\textbf{UC05 --- Acompanhar o registro de falhas e os circuitos}
+
+\begin{itemize}
+  \item \textbf{Ator:} Avaliador · \textbf{Requisitos:} RF10, RF11, RF13
+  \item \textbf{Fluxo principal:} na aba \textit{Registro de falhas}, o avaliador vê o estado de cada circuito (fechado, aberto ou meio-aberto), as falhas seguidas e os eventos recentes (tentativas, timeouts, aberturas e fechamentos), lidos de \cod{GET /\allowbreak{}api/\allowbreak{}circuitos} e \cod{GET /\allowbreak{}api/\allowbreak{}eventos}.
+  \item \textbf{Fluxo alternativo:} backend fora do ar $\rightarrow$ a interface mostra a mensagem de erro e limpa o estado exibido.
+\end{itemize}
+
+\textbf{UC06 --- Executar teste de carga}
+
+\begin{itemize}
+  \item \textbf{Ator:} Avaliador · \textbf{Requisitos:} RF14, RNF07
+  \item \textbf{Fluxo principal:} na aba \textit{Teste de carga}, o avaliador escolhe de 1 a 50 clientes. O backend dispara os clientes ao mesmo tempo, e a interface mostra média, p95, vazão, falhas e o histograma dos tempos. O cliente de terminal faz o mesmo com \cod{cliente.py --clientes N}.
+  \item \textbf{Fluxo alternativo:} mais de 50 clientes ou valor inválido $\rightarrow$ HTTP 400.
+\end{itemize}
+
+\textbf{UC07 --- Executar os experimentos}
+
+\begin{itemize}
+  \item \textbf{Ator:} Avaliador · \textbf{Requisitos:} RF14, RNF06
+  \item \textbf{Fluxo principal:} \cod{experimentos.py} sobe as lojas e o backend como processos, executa os seis experimentos e grava os CSVs e \cod{tabelas.md} em \cod{backend/\allowbreak{}resultados/\allowbreak{}}. Em seguida, \cod{graficos.py} gera os gráficos \cod{g1} a \cod{g7}, e a aba \textit{Experimentos e log} mostra tabelas, gráficos e o log de pesquisas.
+  \item \textbf{Fluxo alternativo (ao vivo):} com \cod{iniciar\_servicos.py} e \cod{backend.py --externo} no ar, o avaliador reproduz cada experimento pela interface, pelo console (\cod{simular}, \cod{derrubar}, \cod{subir}) e pelo \cod{cliente.py}.
+\end{itemize}
+
+\section{Critérios de aceitação}
+
+Cada critério é verificado por um teste automatizado (\cod{backend/\allowbreak{}tests/\allowbreak{}}) ou, no caso da interface, por conferência no navegador. Nomes sem arquivo indicado estão em \cod{test\_agregador.py}.
+
+\Needspace*{8\baselineskip}
+\legendaquadro{Critérios de aceitação}\label{qua:ca}\nopagebreak
+{\small
+\begin{xltabular}{\textwidth}{|L{1.1cm}|Y|L{7.0cm}|}
+  \hline
+  \textbf{ID} & \textbf{Critério} & \textbf{Teste} \\ \hline
+  \endfirsthead
+  \multicolumn{3}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{ID} & \textbf{Critério} & \textbf{Teste} \\ \hline
+  \endhead
+  \fontevazia{3}\\
+  \endfoot
+  \fontelinha{3}{\textofonteautores}\\
+  \endlastfoot
+  CA01 & ``rtx 4060'' com as 4 lojas: menor preço PichauSim, R\$~1.864,00; 4 ofertas & \cod{TestConsolidacao.\allowbreak{}test\_menor\_preco\_rtx\_4060}, \cod{test\_sistema.\allowbreak{}TestRoteiroDaDemonstracao.\allowbreak{}test\_1\_consulta\_com\_todas\_as\_lojas} \\ \hline
+  CA02 & Critério custo-benefício ordena por score decrescente & \cod{TestConsolidacao.\allowbreak{}test\_ordenacao\_por\_custo\_beneficio} \\ \hline
+  CA03 & Produto inexistente: \cod{nao\_encontrado}, HTTP 200, sem erro & \cod{test\_agregador.\allowbreak{}TestConsolidacao.\allowbreak{}test\_produto\_inexistente}, \cod{test\_backend.\allowbreak{}TestBackend.\allowbreak{}test\_nao\_encontrado\_volta\_200} \\ \hline
+  CA04 & 4 lojas $\times$ 100~ms: sequencial $\geq$ 400~ms e concorrente < 250~ms & \cod{TestDesempenho.\allowbreak{}test\_concorrente\_e\_mais\_rapido} \\ \hline
+  CA05 & Processo de uma loja parado: resultado parcial com as outras 3, \cod{erro\_comunicacao} após 3 tentativas & \cod{TestFalhas.\allowbreak{}test\_processo\_parado\_da\_resultado\_parcial}, \cod{test\_sistema.\allowbreak{}TestRoteiroDaDemonstracao.\allowbreak{}test\_3\_interrupcao\_e\_resultado\_parcial} \\ \hline
+  CA06 & Loja cai durante a consulta: \cod{erro\_comunicacao}, 3 tentativas & \cod{TestFalhas.\allowbreak{}test\_loja\_cai\_durante\_a\_consulta} \\ \hline
+  CA07 & Loja lenta: \cod{timeout} sem nova tentativa; a pesquisa conclui com as demais & \cod{TestFalhas.\allowbreak{}test\_loja\_lenta\_estoura\_o\_timeout\_sem\_retry} \\ \hline
+  CA08 & HTTP 503: \cod{indisponivel} após 3 tentativas & \cod{TestFalhas.\allowbreak{}test\_loja\_indisponivel\_503} \\ \hline
+  CA09 & Falha intermitente (2 $\times$ 503) superada pelo retry na 3ª tentativa & \cod{TestFalhas.\allowbreak{}test\_falha\_intermitente\_e\_superada\_pelo\_retry} \\ \hline
+  CA10 & Circuito abre após 3 falhas seguidas, bloqueia sem chamar a loja (\cod{tentativas} 0) e fecha após a sonda & \cod{TestCircuitBreaker.\allowbreak{}test\_ciclo\_completo}, \cod{test\_resiliencia.\allowbreak{}TestCircuitBreaker.\allowbreak{}test\_sonda\_com\_sucesso\_fecha}, \cod{test\_sistema.\allowbreak{}TestRoteiroDaDemonstracao.\allowbreak{}test\_4\_circuit\_breaker} \\ \hline
+  CA11 & Sonda que falha reabre o circuito e reinicia o tempo & \cod{TestCircuitBreaker.\allowbreak{}test\_sonda\_que\_falha\_reabre}, \cod{test\_resiliencia.\allowbreak{}TestCircuitBreaker.\allowbreak{}test\_sonda\_com\_falha\_reabre\_e\_reinicia\_o\_tempo} \\ \hline
+  CA12 & Cada tentativa vira uma linha de \cod{log\_eventos.csv}, a abertura do circuito também é registrada, e o backend expõe os circuitos e os eventos & \cod{TestRegistros.\allowbreak{}test\_um\_evento\_por\_tentativa}, \cod{TestRegistros.\allowbreak{}test\_timeout\_registrado}, \cod{TestRegistros.\allowbreak{}test\_mudancas\_do\_circuito\_registradas}, \cod{test\_backend.\allowbreak{}TestBackend.\allowbreak{}test\_circuitos}, \cod{test\_backend.\allowbreak{}TestBackend.\allowbreak{}test\_log\_e\_eventos} \\ \hline
+  CA13 & Cada pesquisa vira uma linha de \cod{log\_pesquisas.csv} com \cod{id\_pesquisa} e \cod{resultado\_parcial} & \cod{TestRegistros.\allowbreak{}test\_pesquisa\_registrada} \\ \hline
+  CA14 & Simulação de falhas (atraso artificial, HTTP 503, intermitente) aplicada pela loja, pelo console e pelo backend & \cod{test\_loja.\allowbreak{}TestLojaREST.\allowbreak{}test\_indisponivel\_e\_recuperacao}, \cod{test\_loja.\allowbreak{}TestLojaREST.\allowbreak{}test\_atraso\_simulado}, \cod{test\_loja.\allowbreak{}TestLojaREST.\allowbreak{}test\_intermitente\_recupera\_sozinha}, \cod{test\_sistema.\allowbreak{}TestRoteiroDaDemonstracao.\allowbreak{}test\_2\_latencia\_artificial}, \cod{test\_ambiente.\allowbreak{}TestAmbiente.\allowbreak{}test\_simular\_e\_status}, \cod{test\_backend.\allowbreak{}TestBackend.\allowbreak{}test\_simulacao\_e\_resultado\_parcial} \\ \hline
+  CA15 & Loja volta a ser consultada sem reiniciar o backend & \cod{test\_sistema.\allowbreak{}TestRoteiroDaDemonstracao.\allowbreak{}test\_5\_recuperacao\_sem\_reiniciar\_o\_backend}, \cod{test\_backend.\allowbreak{}TestBackendComProcessos.\allowbreak{}test\_derrubar\_e\_subir} \\ \hline
+  CA16 & 20 pesquisas simultâneas no agregador e 10/20 clientes HTTP sem falha & \cod{TestDesempenho.\allowbreak{}test\_vinte\_pesquisas\_simultaneas}, \cod{test\_backend.\allowbreak{}TestBackend.\allowbreak{}test\_carga}, \cod{test\_sistema.\allowbreak{}TestRoteiroDaDemonstracao.\allowbreak{}test\_6\_requisicoes\_simultaneas} \\ \hline
+  CA17 & Resposta inválida de uma loja vira falha só daquela loja & \cod{TestFalhas.\allowbreak{}test\_resposta\_invalida\_da\_loja} \\ \hline
+  CA18 & Pesquisa inválida recebe HTTP 400 com \cod{erro\_requisicao} & \cod{test\_backend.\allowbreak{}TestBackend.\allowbreak{}test\_validacao}, \cod{test\_protocolo.\allowbreak{}TestValidacao} \\ \hline
+  CA19 & A interface mostra resultado parcial, tentativas, estado do circuito e simulação, sem rolagem horizontal a 375~px & conferência no navegador (telas Pesquisa, Lojas e falhas, Registro de falhas) \\ \hline
+  CA20 & Encerramento limpo (SIGTERM) e recusa de portas ocupadas & \cod{test\_sistema.\allowbreak{}TestEncerramento.\allowbreak{}test\_sigterm\_encerra\_backend\_e\_lojas}, \cod{test\_sistema.\allowbreak{}TestEncerramento.\allowbreak{}test\_segundo\_ambiente\_recusa\_portas\_ocupadas} \\ \hline
+\end{xltabular}}
+
+\section{Rastreabilidade}
+
+Os módulos Python ficam em \cod{backend/\allowbreak{}}; a interface Web, em \cod{frontend/\allowbreak{}}.
+
+\Needspace*{8\baselineskip}
+\legendaquadro{Rastreabilidade entre requisitos, casos de uso, critérios e módulos}\label{qua:rastreabilidade}\nopagebreak
+{\small
+\begin{xltabular}{\textwidth}{|L{1.4cm}|L{2.1cm}|L{2.3cm}|Y|}
+  \hline
+  \textbf{RF / RNF} & \textbf{Casos de uso} & \textbf{Critérios} & \textbf{Módulos} \\ \hline
+  \endfirsthead
+  \multicolumn{4}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{RF / RNF} & \textbf{Casos de uso} & \textbf{Critérios} & \textbf{Módulos} \\ \hline
+  \endhead
+  \fontevazia{4}\\
+  \endfoot
+  \fontelinha{4}{\textofonteautores}\\
+  \endlastfoot
+  RF01 & UC01 & CA19 & \cod{frontend/\allowbreak{}src/\allowbreak{}} (\cod{App.tsx}, \cod{telas/\allowbreak{}}) \\ \hline
+  RF02 & UC01, UC02 & CA01, CA02, CA18 & \cod{backend.py} (\cod{POST /\allowbreak{}api/\allowbreak{}consultar}), \cod{protocolo.py} (\cod{validar\_pesquisa}), \cod{frontend/\allowbreak{}src/\allowbreak{}telas/\allowbreak{}Pesquisa} \\ \hline
+  RF03 & UC01 & CA01, CA05 & \cod{agregador.py}, \cod{loja\_server.py}, \cod{config.py} \\ \hline
+  RF04 & todos & CA01, CA18 & \cod{servidor\_http.py}, \cod{cliente\_http.py}, \cod{protocolo.py} \\ \hline
+  RF05 & UC01, UC02 & CA01, CA02, CA03 & \cod{agregador.py} (\cod{executar\_busca}, \cod{calcular\_score\_custo\_beneficio}) \\ \hline
+  RF06 & UC01 & CA05--CA08, CA17, CA19 & \cod{agregador.py} (\cod{ClienteLoja.\_tentar}, \cod{validar\_resposta\_loja}), \cod{cliente\_http.py}, \cod{frontend/\allowbreak{}src/\allowbreak{}componentes.tsx} \\ \hline
+  RF07 & UC01 & CA05, CA19 & \cod{agregador.py} (\cod{resultado\_parcial}, \cod{lojas\_indisponiveis}) \\ \hline
+  RF08 & UC03 & CA14, CA19 & \cod{simulacao.py}, \cod{loja\_server.py}, \cod{backend.py}, \cod{iniciar\_servicos.py} (console), \cod{frontend/\allowbreak{}src/\allowbreak{}telas/\allowbreak{}Lojas} \\ \hline
+  RF09 & UC01 & CA05--CA09 & \cod{resiliencia.py} (\cod{PoliticaRetry}), \cod{cliente\_http.py} \\ \hline
+  RF10 & UC01, UC05 & CA12, CA13 & \cod{registro.py}, \cod{agregador.py} \\ \hline
+  RF11 & UC01, UC05 & CA10, CA11 & \cod{resiliencia.py} (\cod{CircuitBreaker}) \\ \hline
+  RF12 & UC04 & CA14, CA15 & \cod{iniciar\_servicos.py} (\cod{Ambiente}, \cod{executar\_comando}), \cod{backend.py} \\ \hline
+  RF13 & UC05 & CA12, CA19 & \cod{backend.py} (\cod{/\allowbreak{}api/\allowbreak{}circuitos}, \cod{/\allowbreak{}api/\allowbreak{}eventos}), \cod{frontend/\allowbreak{}src/\allowbreak{}telas/\allowbreak{}Registro} \\ \hline
+  RF14 & UC06, UC07 & CA16 & \cod{backend.py} (\cod{/\allowbreak{}api/\allowbreak{}carga}, \cod{/\allowbreak{}api/\allowbreak{}experimentos}), \cod{cliente.py} (\cod{disparar\_clientes\_simultaneos}), \cod{experimentos.py}, \cod{graficos.py} \\ \hline
+  RNF01 & todos & CA18 & \cod{frontend/\allowbreak{}src/\allowbreak{}api.ts}, \cod{vite.\allowbreak{}config.ts} (proxy) \\ \hline
+  RNF02 & UC01, UC04 & CA05, CA15 & \cod{loja\_server.py}, \cod{iniciar\_servicos.py}, \cod{config.py} \\ \hline
+  RNF03 & todos & CA20 & \cod{servidor\_http.py}, \cod{cliente\_http.py}, \cod{test\_sistema.py} \\ \hline
+  RNF04 & UC01 & CA07 & \cod{config.py} (\cod{TIMEOUT\_LOJA}), \cod{cliente\_http.py} \\ \hline
+  RNF05 & UC01 & CA05--CA09, CA17 & \cod{agregador.py}, \cod{resiliencia.py} \\ \hline
+  RNF06 & UC07 & CA16 & \cod{experimentos.py}, \cod{estatistica.py}, \cod{graficos.py} \\ \hline
+  RNF07 & UC06 & CA16 & \cod{servidor\_http.py}, \cod{cliente.py} (\cod{disparar\_clientes\_simultaneos}) \\ \hline
+  RNF08 & todos & CA20 & \cod{requirements.txt}, \cod{frontend/\allowbreak{}package.\allowbreak{}json} \\ \hline
+  RNF09 & UC01, UC03, UC05 & CA19 & \cod{frontend/\allowbreak{}src/\allowbreak{}estilos.css}, \cod{formato.ts} \\ \hline
+\end{xltabular}}
+
+\chapter{Arquitetura}
+
+\begin{figure}[!htbp]
+  \centering
+  \caption{Arquitetura distribuída}\label{fig:arquitetura}
+  \includegraphics[height=0.72\textheight]{arquitetura.png}
+  \fontediagrama{arquitetura.mmd}
+\end{figure}
+
+O sistema tem três camadas, cada uma com processos próprios:
+
+\begin{itemize}
+  \item \textbf{Frontend e clientes.} A interface Web (\cod{frontend/\allowbreak{}}), o \cod{cliente.py} e o \cod{experimentos.py}. Todos falam HTTP/JSON com o backend (\cod{POST /\allowbreak{}api/\allowbreak{}consultar}).
+  \item \textbf{Backend} (\cod{backend.py}, porta 8080). Um \cod{ThreadingHTTPServer} \cite{python-httpserver} com uma thread por requisição. Ele valida a pesquisa, consulta as lojas (em laço no modo sequencial, ou com uma thread por loja e \cod{join(\allowbreak{})} no modo concorrente), consolida e ordena as ofertas e grava os logs em \cod{resultados/\allowbreak{}} sob \cod{Lock}.
+  \item \textbf{Serviços independentes.} As quatro lojas, cada uma em um processo próprio (\cod{loja\_server.py}, portas 9001 a 9004), que leem seus catálogos de \cod{dados/\allowbreak{}lojas/\allowbreak{}*.\allowbreak{}json}.
+\end{itemize}
+
+Para cada loja, o backend tem um \cod{ClienteLoja} com a cadeia circuit breaker, retry e timeout. O circuit breaker decide se a chamada é permitida; se for, cada tentativa tem um prazo (timeout), e só as falhas transitórias são repetidas. Os parâmetros, as regras de repetição e as justificativas estão na seção 6. A consulta de ofertas usa \cod{GET /\allowbreak{}api/\allowbreak{}produtos?nome=\allowbreak{}} em cada loja. A listagem do catálogo (\cod{GET /\allowbreak{}api/\allowbreak{}catalogo}) faz uma tentativa por loja, sem retry, e não alimenta o circuit breaker: só as pesquisas contam.
+
+Há duas rotas de simulação, uma em cada ponta. O navegador chama o backend em \cod{PUT /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}simulacao}; o backend repassa a configuração à loja com \cod{PUT /\allowbreak{}api/\allowbreak{}simulacao} (atraso, 503 ou intermitente), que a \cod{loja\_server.py} atende. Derrubar e subir lojas (\cod{POST /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}derrubar|\allowbreak{}subir}) é feito pelo backend por meio de \cod{iniciar\_servicos.\allowbreak{}Ambiente}, que inicia e encerra os processos das lojas.
+
+
+\chapter{Modelagem}
+
+Esta seção traz três diagramas: casos de uso, sequência da pesquisa e estados do circuit breaker (o de arquitetura está na seção 3). Eles descrevem o sistema como está implementado e seguem os requisitos da seção 2.
+
+\section{Diagrama de casos de uso (UML)}
+
+\begin{figure}[!htbp]
+  \centering
+  \caption{Diagrama de casos de uso do sistema}\label{fig:casos-uso}
+  \includegraphics[width=\textwidth]{casos_de_uso.png}
+  \fontediagrama{casos\_de\_uso.svg}
+\end{figure}
+
+Há três atores. O \textbf{usuário comprador} pesquisa produtos (UC01) e compara os modos de execução (UC02). O \textbf{avaliador / grupo} simula falhas (UC03), derruba e sobe serviços (UC04), acompanha o registro e os circuitos (UC05), executa o teste de carga (UC06) e roda os experimentos (UC07). O \textbf{serviço de loja} é um ator secundário, com quatro instâncias: o sistema o consulta, mas ele não inicia nenhum caso de uso. A descrição de cada caso de uso está na seção 2.4.
+
+O UC02 inclui («include») o UC01, que ele executa nos dois modos. O UC01 inclui o caso ``Consultar lojas (timeout + retry)'', que por sua vez inclui ``Aplicar circuit breaker'' e ``Registrar eventos e tempos''. O teste de carga (UC06) e os experimentos (UC07) também fazem pesquisas, mas o diagrama não os liga ao UC01 para não poluir a figura. ``Montar resultado parcial'' estende «extend» o UC01: só acontece quando alguma loja falha, e então o resultado usa as lojas que responderam.
+
+
+\section{Sequência de ``Pesquisar produto''}
+
+\begin{figure}[!htbp]
+  \centering
+  \caption{Sequência da pesquisa de um produto com uma loja em falha}\label{fig:sequencia}
+  \includegraphics[width=\textwidth]{sequencia_consulta.png}
+  \fontediagrama{sequencia\_consulta.mmd}
+\end{figure}
+
+O diagrama mostra a pesquisa ``rtx 4060'' no modo concorrente com a MagaluTechSim respondendo HTTP 503. O frontend envia \cod{POST /\allowbreak{}api/\allowbreak{}consultar}; o backend valida a pesquisa, gera o \cod{id\_pesquisa} e inicia o cronômetro. O bloco \cod{par} representa as quatro threads, uma por loja, que rodam ao mesmo tempo. As três primeiras recebem HTTP 200 com a oferta (KabumSim R\$~1.899,90; PichauSim R\$~1.864,00; TerabyteSim R\$~1.887,90).
+
+A quarta thread consulta a MagaluTechSim. Com o circuito fechado, a chamada é permitida, mas a loja responde 503. O 503 é uma falha transitória, então o backend espera 100~ms e tenta de novo, depois espera 200~ms e faz a terceira tentativa, que também falha. Timeout, resposta inválida e erros 4xx não seriam repetidos: a loja seria dada como falha na primeira tentativa. As três tentativas viram três linhas em \cod{log\_eventos.csv} e uma falha para o circuit breaker da loja. Depois do \cod{join(\allowbreak{})}, o backend consolida as 3 ofertas, ordena por preço total e devolve \cod{resultado\_parcial = true} com \cod{lojas\_indisponiveis}. A interface mostra as 3 ofertas e o alerta ``Resultado parcial: 3/4 lojas responderam''. A pesquisa também gera uma linha em \cod{log\_pesquisas.csv}.
+
+No modo sequencial, o fluxo é o mesmo, sem o bloco \cod{par}: as lojas são consultadas uma após a outra, e o tempo total é a soma dos tempos de cada loja.
+
+
+\section{Estados do circuit breaker}
+
+\begin{figure}[!htbp]
+  \centering
+  \caption{Estados do circuit breaker}\label{fig:circuit-breaker}
+  \includegraphics[width=0.5\textwidth]{circuit_breaker.png}
+  \fontediagrama{circuit\_breaker.mmd}
+\end{figure}
+
+Cada loja tem o seu circuit breaker, com três estados:
+
+\begin{fixo}
+  \legendaquadro{Estados do circuit breaker}\label{qua:estados-cb}
+  \small
+  \begin{tabularx}{\textwidth}{|L{2.5cm}|Y|}
+    \hline
+    \textbf{Estado} & \textbf{Comportamento} \\ \hline
+    \cod{fechado} & As chamadas são feitas normalmente; as falhas consecutivas são contadas, e um sucesso zera o contador. \\ \hline
+    \cod{aberto} & Depois de 3 falhas seguidas (\cod{timeout}, \cod{erro\_comunicacao} ou \cod{indisponivel}), a loja \textbf{não é chamada} por 10~s: as pesquisas registram para ela a falha \cod{circuito\_aberto} na hora (\cod{tentativas} 0), sem esperar timeout. \\ \hline
+    \cod{meio\_aberto} & Passados os 10~s, \textbf{uma única sonda} é liberada: só uma pesquisa por vez chama a loja, e as demais continuam como \cod{circuito\_aberto} enquanto a sonda está em curso. Se a sonda receber resposta, o circuito fecha; se falhar, volta a abrir e os 10~s recomeçam. \\ \hline
+  \end{tabularx}
+  \fonteautores
+\end{fixo}
+
+Os parâmetros (3 falhas, 10~s) ficam em \cod{config.py}. Respostas 4xx e ``não encontrado'' contam como sucesso para o circuit breaker; a implementação e a justificativa estão na seção 6.4.
+
+
+\chapter{Protocolos de comunicação}
+
+Esta seção especifica as duas APIs REST do sistema: a das \textbf{lojas} (\cod{loja\_server.py}, portas 9001--9004) e a do \textbf{backend} (\cod{backend.py}, porta 8080), usada pela interface web e pelo cliente de terminal. Os requisitos atendidos são RF03, RF04, RF06 a RF08, RF10 a RF14 e RNF03 (seção 2). Os mecanismos de tolerância a falhas estão na seção 6.
+
+Todos os exemplos foram capturados de uma execução real de \cod{python3 backend.py} (latência de 150~ms por loja). Campos de tempo e o \cod{id\_pesquisa} variam a cada execução; listas longas foram encurtadas, e os campos omitidos de um objeto são indicados em comentário fora do bloco JSON.
+
+\section{Convenções}
+
+\begin{itemize}
+  \item O corpo de requisições e respostas é \textbf{JSON em UTF-8}, sempre um objeto. Corpo vazio vale \cod{\{\}}. O cabeçalho \cod{Content-Type} da resposta é \cod{application/\allowbreak{}json; charset=\allowbreak{}utf-8}.
+  \item O servidor responde em \textbf{HTTP/1.0}: uma requisição por conexão, e a conexão é fechada depois da resposta (protocolo sem estado, como no Trabalho 1). Cada conexão é atendida por uma thread (\cod{ThreadingHTTPServer}).
+  \item O corpo de uma requisição tem no máximo \textbf{64~KB} (\cod{TAMANHO\_MAXIMO\_CORPO\_HTTP}); acima disso a resposta é HTTP 413. Um cliente que conecta e não envia nada tem a conexão fechada, sem resposta, depois de 5~s (\cod{TIMEOUT\_OCIOSO\_SERVIDOR}). O HTTP 408 só sai quando os cabeçalhos chegam com \cod{Content-Length} e o corpo não chega a tempo (\cod{servidor\_http.py}, ramo \cod{TimeoutError} de \cod{\_tratar}).
+  \item Toda resposta JSON tem o campo \cod{status}. Os erros têm a forma \cod{\{\textquotedbl{}status\textquotedbl{}: \textquotedbl{}<código>\textquotedbl{}, \textquotedbl{}detalhe\textquotedbl{}: \textquotedbl{}<texto>\textquotedbl{}\}}, sem \textit{traceback}.
+  \item Parâmetros de URL e de corpo inválidos nunca derrubam o servidor: viram \cod{erro\_requisicao} (HTTP 400).
+\end{itemize}
+
+\section{\cod{status} do protocolo $\times$ código HTTP}
+
+\Needspace*{8\baselineskip}
+\legendaquadro{\cod{status} do protocolo e código HTTP}\label{qua:status-http}\nopagebreak
+{\small
+\begin{xltabular}{\textwidth}{|L{3.0cm}|L{2.8cm}|Y|}
+  \hline
+  \textbf{\cod{status}} & \textbf{Código HTTP} & \textbf{Onde aparece} \\ \hline
+  \endfirsthead
+  \multicolumn{3}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{\cod{status}} & \textbf{Código HTTP} & \textbf{Onde aparece} \\ \hline
+  \endhead
+  \fontevazia{3}\\
+  \endfoot
+  \fontelinha{3}{\textofonteautores}\\
+  \endlastfoot
+  \cod{sucesso} & 200 & Operação concluída (loja e backend). \\ \hline
+  \cod{nao\_encontrado} & 404 na loja; 200 no backend & A loja responde 404 quando não tem o produto. O backend consolida as lojas e devolve 200 com \cod{status} \cod{nao\_encontrado} quando nenhuma tem oferta (CA03). Também é o \cod{status} do 404 do backend para loja ou gráfico inexistente. \\ \hline
+  \cod{erro\_requisicao} & 400, 404, 405, 408, 409, 413 & 400: JSON inválido, \cod{produto} vazio, \cod{modo}, \cod{criterio}, \cod{atraso\_ms}, \cod{limite}, \cod{clientes} ou simulação inválidos (CA18). 404: rota inexistente. 405: método não permitido na rota. 408: corpo não chegou a tempo. 409: conflito (loja já no estado pedido, ou backend em \cod{--externo}). 413: corpo maior que 64~KB. \\ \hline
+  \cod{erro\_interno} & 500 & Exceção inesperada ao tratar a requisição; o servidor continua no ar. \\ \hline
+  \cod{erro\_comunicacao} & 502 no backend; dentro de \cod{ocorrencias\_ou\_falhas} & 502: o backend não conseguiu falar com a loja ao configurar a simulação. Por loja, na pesquisa: conexão recusada ou encerrada, resposta inválida ou defeito inesperado (CA05, CA06, CA17). \\ \hline
+  \cod{indisponivel} & 503 na loja; dentro de \cod{ocorrencias\_ou\_falhas} & A loja está com a simulação \cod{indisponivel} ou \cod{intermitente} (CA08). \\ \hline
+  \cod{timeout} & só em \cod{ocorrencias\_ou\_falhas} & A loja não respondeu em \cod{TIMEOUT\_LOJA} (2,5~s). Nunca é um código HTTP. \\ \hline
+  \cod{circuito\_aberto} & só em \cod{ocorrencias\_ou\_falhas} & O circuit breaker da loja está aberto e a loja nem foi chamada (CA10). Nunca é um código HTTP. \\ \hline
+\end{xltabular}}
+
+Uma falha de uma loja \textbf{nunca} vira erro HTTP da pesquisa: o backend responde 200 com as demais ofertas e descreve a falha em \cod{ocorrencias\_ou\_falhas}.
+
+\section{API das lojas (\cod{http:\allowbreak{}/\allowbreak{}/\allowbreak{}127.0.0.1:\allowbreak{}<porta>})}
+
+Cada loja é um processo independente (KabumSim 9001, PichauSim 9002, TerabyteSim 9003, MagaluTechSim 9004), iniciado por \cod{python3 loja\_server.py <Nome> <Porta> [LatenciaMS]}. Os dados vêm de \cod{backend/\allowbreak{}dados/\allowbreak{}lojas/\allowbreak{}<Nome>.\allowbreak{}json}.
+
+\begin{fixo}
+  \legendaquadro{API das lojas}\label{qua:api-lojas}
+  \small
+  \begin{tabularx}{\textwidth}{|L{3.4cm}|L{4.4cm}|Y|}
+    \hline
+    \textbf{Método e rota} & \textbf{Parâmetros} & \textbf{Resposta} \\ \hline
+    \cod{GET /\allowbreak{}api/\allowbreak{}saude} & --- & 200 com \cod{fonte}, \cod{latencia\_ms} e \cod{simulacao}; \textbf{503} com \cod{status} \cod{indisponivel} se a simulação recusaria a próxima consulta (não consome falhas intermitentes). \\ \hline
+    \cod{GET /\allowbreak{}api/\allowbreak{}produtos} & \cod{nome} (obrigatório, não vazio); \cod{atraso\_ms} (opcional, inteiro 0--10000) & 200 com a oferta da loja; 404 \cod{nao\_encontrado}; 400; 503 \cod{indisponivel}. \\ \hline
+    \cod{GET /\allowbreak{}api/\allowbreak{}catalogo} & \cod{atraso\_ms} (opcional) & 200 com \cod{produtos}: lista de \cod{\{chave, produto\}}. Usado pelo backend em \cod{GET /\allowbreak{}api/\allowbreak{}produtos}. \\ \hline
+    \cod{GET /\allowbreak{}api/\allowbreak{}simulacao} & --- & 200 com o estado atual da simulação. \\ \hline
+    \cod{PUT /\allowbreak{}api/\allowbreak{}simulacao} & corpo \cod{\{\textquotedbl{}modo\textquotedbl{}: ...\}} (seção 5.5) & 200 com o estado novo; 400 se inválido. \\ \hline
+  \end{tabularx}
+  \fonteautores
+\end{fixo}
+
+\textbf{Ordem de tratamento de uma consulta} (\cod{GET /\allowbreak{}api/\allowbreak{}produtos} e \cod{GET /\allowbreak{}api/\allowbreak{}catalogo}):
+
+\begin{enumerate}
+  \item valida o parâmetro \cod{nome} (só em \cod{/\allowbreak{}api/\allowbreak{}produtos}) $\rightarrow$ 400 se ausente ou vazio;
+  \item valida \cod{atraso\_ms} $\rightarrow$ 400 se não for inteiro decimal entre 0 e 10000 (\cod{1.5}, \cod{-1} e \cod{abc} são recusados);
+  \item aplica a simulação: com \cod{indisponivel}, ou com \cod{intermitente} e falhas restantes, responde 503 sem dormir; com \cod{atraso}, dorme os \cod{atraso\_ms} da simulação;
+  \item dorme a latência da consulta (\cod{atraso\_ms} da URL, ou a latência base da loja se ausente);
+  \item busca o produto, sem diferenciar maiúsculas, em \cod{chave} ou \cod{produto}; se vários itens casam, devolve o de menor \cod{preco\_total}; 200 com a oferta ou 404.
+\end{enumerate}
+
+A simulação vem \textbf{antes} da latência: uma loja indisponível recusa na hora e não gasta o tempo da consulta.
+
+\textbf{Exemplo: oferta encontrada} (\cod{GET /\allowbreak{}api/\allowbreak{}produtos?nome=\allowbreak{}ssd}, HTTP 200):
+
+\begin{lstlisting}[style=texto]
+{
+    "fonte": "MagaluTechSim",
+    "produto": "SSD SanDisk Plus 1TB NVMe M.2",
+    "specs": "Leitura 3200MB/s, PCIe Gen3",
+    "preco": 369.9,
+    "frete": 0.0,
+    "preco_total": 369.9,
+    "avaliacao": 4.7,
+    "garantia_meses": 36,
+    "status": "sucesso"
+}
+\end{lstlisting}
+
+\textbf{Exemplo: produto inexistente} (\cod{GET /\allowbreak{}api/\allowbreak{}produtos?nome=\allowbreak{}geladeira}, HTTP 404):
+
+\begin{lstlisting}[style=texto]
+{
+    "fonte": "MagaluTechSim",
+    "produto": "geladeira",
+    "status": "nao_encontrado",
+    "detalhe": "produto não encontrado nesta loja"
+}
+\end{lstlisting}
+
+\section{Simulação de falhas na loja}
+
+\textbf{Exemplo: ligar a indisponibilidade} (\cod{PUT /\allowbreak{}api/\allowbreak{}simulacao} com \cod{\{\textquotedbl{}modo\textquotedbl{}:\allowbreak{}\textquotedbl{}indisponivel\textquotedbl{}\}}, HTTP 200):
+
+\begin{lstlisting}[style=texto]
+{
+    "status": "sucesso",
+    "fonte": "MagaluTechSim",
+    "simulacao": {
+        "modo": "indisponivel",
+        "atraso_ms": 0,
+        "falhas_restantes": 0
+    }
+}
+\end{lstlisting}
+
+\textbf{Exemplo: consulta durante a indisponibilidade} (\cod{GET /\allowbreak{}api/\allowbreak{}produtos?nome=\allowbreak{}ssd}, HTTP 503):
+
+\begin{lstlisting}[style=texto]
+{
+    "status": "indisponivel",
+    "detalhe": "MagaluTechSim: serviço indisponível (simulação)"
+}
+\end{lstlisting}
+
+\section{Corpo de \cod{PUT /\allowbreak{}api/\allowbreak{}simulacao}}
+
+\begin{fixo}
+  \legendaquadro{Corpo de \cod{PUT /api/simulacao}}\label{qua:corpo-simulacao}
+  \small
+  \begin{tabularx}{\textwidth}{|L{2.6cm}|L{4.0cm}|Y|}
+    \hline
+    \textbf{\cod{modo}} & \textbf{Campos extras} & \textbf{Efeito} \\ \hline
+    \cod{normal} & --- & Funcionamento normal: a loja responde com a sua latência base. É a recuperação. \\ \hline
+    \cod{atraso} & \cod{atraso\_ms}: inteiro 0--10000 & Soma \cod{atraso\_ms} à latência de cada consulta. \\ \hline
+    \cod{indisponivel} & --- & Toda consulta recebe 503 até voltar ao normal. \\ \hline
+    \cod{intermitente} & \cod{falhas}: inteiro 1--100 & As \cod{falhas} próximas consultas recebem 503; depois a loja volta ao \cod{normal} sozinha. \\ \hline
+  \end{tabularx}
+  \fonteautores
+\end{fixo}
+
+A configuração é validada por inteiro antes de ser aplicada: modo desconhecido, campo faltando ou de tipo errado (\cod{true}, \cod{1.5}, \cod{\textquotedbl{}50\textquotedbl{}}) deixam o estado anterior intacto e dão 400.
+
+\section{API do backend (\cod{http:\allowbreak{}/\allowbreak{}/\allowbreak{}127.0.0.1:\allowbreak{}8080})}
+
+O backend serve a API abaixo e, para qualquer \cod{GET} fora de \cod{/\allowbreak{}api/\allowbreak{}}, os arquivos de \cod{frontend/\allowbreak{}dist} (com \textit{fallback} para \cod{index.\allowbreak{}html}). Os parâmetros de pesquisa são validados por \cod{protocolo.\allowbreak{}validar\_pesquisa}.
+
+\Needspace*{8\baselineskip}
+\legendaquadro{API do backend}\label{qua:api-backend}\nopagebreak
+{\small
+\begin{xltabular}{\textwidth}{|L{4.3cm}|L{4.0cm}|Y|}
+  \hline
+  \textbf{Método e rota} & \textbf{Corpo ou parâmetros} & \textbf{Resposta} \\ \hline
+  \endfirsthead
+  \multicolumn{3}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{Método e rota} & \textbf{Corpo ou parâmetros} & \textbf{Resposta} \\ \hline
+  \endhead
+  \fontevazia{3}\\
+  \endfoot
+  \fontelinha{3}{\textofonteautores}\\
+  \endlastfoot
+  \cod{GET /\allowbreak{}api/\allowbreak{}saude} & --- & 200 com \cod{backend}, \cod{gerencia\_processos}, \cod{lojas}, \cod{timeout\_loja\_s}, \cod{retry} e \cod{circuit\_breaker} (os parâmetros em uso). \\ \hline
+  \cod{GET /\allowbreak{}api/\allowbreak{}lojas} & --- & 200 com \cod{lojas}: nome, porta, latência, \cod{processo\_no\_ar}, \cod{disponivel}, \cod{simulacao} e \cod{circuito}. As lojas são consultadas em paralelo, com timeout de 0,5~s (\cod{TIMEOUT\_PING}). \\ \hline
+  \cod{POST /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}derrubar} & --- & Encerra o processo da loja. 200 com o estado da loja; 404 loja desconhecida; 409 se já estava parada ou se o backend foi iniciado com \cod{--externo}. \\ \hline
+  \cod{POST /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}subir} & --- & Sobe o processo da loja. Mesmos códigos; 409 se já está no ar; 500 se não foi possível subir. \\ \hline
+  \cod{PUT /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}simulacao} & corpo da seção 5.5 & Repassa a configuração à loja (\cod{PUT /\allowbreak{}api/\allowbreak{}simulacao} nela). 200 com \cod{\{nome, simulacao\}}; 400 inválido; 404 loja desconhecida; 502 se a loja não responde. \textbf{Funciona também com \cod{--externo}.} \\ \hline
+  \cod{GET /\allowbreak{}api/\allowbreak{}circuitos} & --- & 200 com \cod{circuitos}: estado do circuit breaker de cada loja. \\ \hline
+  \cod{GET /\allowbreak{}api/\allowbreak{}produtos} & --- & 200 com a união ordenada das chaves dos catálogos e as falhas das lojas. Faz \textbf{uma} tentativa por loja, sem retry, e não alimenta o circuit breaker; uma loja cujo circuito não está \cod{fechado} não é chamada e aparece em \cod{ocorrencias\_ou\_falhas} com \cod{circuito\_aberto}. \\ \hline
+  \cod{POST /\allowbreak{}api/\allowbreak{}consultar} & \cod{produto} (obrigatório); \cod{modo}: \cod{sequencial}, \cod{concorrente} (padrão) ou \cod{comparar}; \cod{criterio}: \cod{preco} (padrão) ou \cod{custo\_beneficio}; \cod{atraso\_ms} (opcional, inteiro 0--10000) & 200 com a resposta consolidada (seção 5.7); em \cod{comparar}, \cod{\{status, modo\_execucao, sequencial, concorrente, speedup\}}; 400 se inválido. \\ \hline
+  \cod{POST /\allowbreak{}api/\allowbreak{}carga} & \cod{clientes} (1--50) mais os campos de \cod{/\allowbreak{}api/\allowbreak{}consultar}, exceto \cod{comparar} & 200 com estatísticas do lote: \cod{tempo\_total\_ms}, \cod{vazao\_req\_s}, \cod{p95\_ms}, \cod{falhas}, \cod{resultados\_parciais}, \cod{tempos\_ms}. \\ \hline
+  \cod{GET /\allowbreak{}api/\allowbreak{}experimentos} & --- & 200 com as tabelas \cod{exp*.csv} e a lista de gráficos de \cod{backend/\allowbreak{}resultados/\allowbreak{}}. \\ \hline
+  \cod{GET /\allowbreak{}api/\allowbreak{}resultados/\allowbreak{}<g*.png>} & --- & A imagem do gráfico; 404 se não existir (sem acesso fora do diretório). \\ \hline
+  \cod{GET /\allowbreak{}api/\allowbreak{}log} & \cod{limite} (1--500, padrão 50) & 200 com as linhas mais recentes de \cod{log\_pesquisas.csv} (mais nova primeiro): \cod{colunas}, \cod{linhas}, \cod{total}. \\ \hline
+  \cod{GET /\allowbreak{}api/\allowbreak{}eventos} & \cod{limite} (1--500, padrão 50) & O mesmo formato, para \cod{log\_eventos.csv}. \\ \hline
+\end{xltabular}}
+
+\cod{nao\_encontrado} em pesquisa volta com HTTP 200. Um \cod{limite} fora do intervalo é HTTP 400.
+
+\textbf{Exemplo: resultado parcial} (\cod{POST /\allowbreak{}api/\allowbreak{}consultar} com \cod{\{\textquotedbl{}produto\textquotedbl{}:\allowbreak{}\textquotedbl{}rtx 4060\textquotedbl{},\allowbreak{}\textquotedbl{}modo\textquotedbl{}:\allowbreak{}\textquotedbl{}concorrente\textquotedbl{}\}} enquanto a MagaluTechSim está em \cod{indisponivel}, HTTP 200; \cod{melhor\_custo\_beneficio} e \cod{ofertas\_ordenadas} trazem só \cod{fonte}, \cod{preco\_total} e o score; os demais campos das ofertas, descritos na seção 5.7, foram omitidos):
+
+\begin{lstlisting}[style=texto]
+{
+    "status": "sucesso",
+    "id_pesquisa": "53965b12",
+    "produto_pesquisado": "rtx 4060",
+    "modo_execucao": "concorrente",
+    "criterio_ordenacao": "preco",
+    "tempo_total_ms": 314.41,
+    "tempos_lojas_ms": {
+        "KabumSim": 156.68,
+        "PichauSim": 156.65,
+        "TerabyteSim": 156.65,
+        "MagaluTechSim": 313.82
+    },
+    "total_lojas_consultadas": 4,
+    "total_lojas_responderam": 3,
+    "total_ofertas": 3,
+    "resultado_parcial": true,
+    "lojas_indisponiveis": ["MagaluTechSim"],
+    "menor_preco": {
+        "fonte": "PichauSim",
+        "produto": "GPU Galax GeForce RTX 4060 1-Click OC",
+        "preco": 1829.0,
+        "frete": 35.0,
+        "preco_total": 1864.0,
+        "tentativas": 1,
+        "estado_circuito": "fechado",
+        "score_custo_beneficio": 14.6951
+    },
+    "melhor_custo_beneficio": { "fonte": "KabumSim", "preco_total": 1899.9, "score_custo_beneficio": 17.187 },
+    "ofertas_ordenadas": [
+        { "fonte": "PichauSim", "preco_total": 1864.0 },
+        { "fonte": "TerabyteSim", "preco_total": 1887.9 },
+        { "fonte": "KabumSim", "preco_total": 1899.9 }
+    ],
+    "lojas_sem_produto": [],
+    "ocorrencias_ou_falhas": [
+        {
+            "fonte": "MagaluTechSim",
+            "status": "indisponivel",
+            "detalhe": "MagaluTechSim: serviço indisponível (simulação)",
+            "tempo_loja_ms": 313.82,
+            "tentativas": 3,
+            "estado_circuito": "fechado"
+        }
+    ],
+    "estado_circuitos": {
+        "KabumSim": "fechado",
+        "PichauSim": "fechado",
+        "TerabyteSim": "fechado",
+        "MagaluTechSim": "fechado"
+    }
+}
+\end{lstlisting}
+
+Os \cod{313.82} ms da loja com falha são as esperas de 100~ms e 200~ms entre as três tentativas mais o custo das próprias chamadas (CA08).
+
+\textbf{Exemplo: pesquisa inválida} (\cod{POST /\allowbreak{}api/\allowbreak{}consultar} com \cod{\{\textquotedbl{}produto\textquotedbl{}:\allowbreak{}\textquotedbl{}\textquotedbl{},\allowbreak{}\textquotedbl{}modo\textquotedbl{}:\allowbreak{}\textquotedbl{}x\textquotedbl{}\}}, HTTP 400):
+
+\begin{lstlisting}[style=texto]
+{
+    "status": "erro_requisicao",
+    "detalhe": "campo 'produto' obrigatório e não vazio"
+}
+\end{lstlisting}
+
+\textbf{Exemplo: simulação inválida} (\cod{PUT /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}MagaluTechSim/\allowbreak{}simulacao} com \cod{\{\textquotedbl{}modo\textquotedbl{}:\allowbreak{}\textquotedbl{}foo\textquotedbl{}\}}, HTTP 400):
+
+\begin{lstlisting}[style=texto]
+{
+    "status": "erro_requisicao",
+    "detalhe": "modo de simulação inválido: 'foo'; use ['normal', 'atraso', 'indisponivel', 'intermitente']"
+}
+\end{lstlisting}
+
+\textbf{Exemplo: ligar uma falha intermitente pelo backend} (\cod{PUT /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}MagaluTechSim/\allowbreak{}simulacao} com \cod{\{\textquotedbl{}modo\textquotedbl{}:\allowbreak{}\textquotedbl{}intermitente\textquotedbl{},\allowbreak{}\textquotedbl{}falhas\textquotedbl{}:\allowbreak{}2\}}, HTTP 200):
+
+\begin{lstlisting}[style=texto]
+{
+    "status": "sucesso",
+    "nome": "MagaluTechSim",
+    "simulacao": {
+        "modo": "intermitente",
+        "atraso_ms": 0,
+        "falhas_restantes": 2
+    }
+}
+\end{lstlisting}
+
+\textbf{Exemplo: circuitos} (\cod{GET /\allowbreak{}api/\allowbreak{}circuitos}, HTTP 200; reduzido a duas lojas, as outras duas omitidas):
+
+\begin{lstlisting}[style=texto]
+{
+    "status": "sucesso",
+    "circuitos": [
+        {
+            "nome": "KabumSim",
+            "estado": "fechado",
+            "falhas_consecutivas": 0,
+            "limite_falhas": 3,
+            "tempo_aberto_s": 10.0,
+            "reabre_em_s": null
+        },
+        {
+            "nome": "MagaluTechSim",
+            "estado": "fechado",
+            "falhas_consecutivas": 1,
+            "limite_falhas": 3,
+            "tempo_aberto_s": 10.0,
+            "reabre_em_s": null
+        }
+    ]
+}
+\end{lstlisting}
+
+\cod{reabre\_em\_s} só é preenchido com o circuito \cod{aberto}: é o tempo que falta para liberar a sonda.
+
+\textbf{Exemplo: eventos} (\cod{GET /\allowbreak{}api/\allowbreak{}eventos?limite=\allowbreak{}3}, HTTP 200; as linhas mais novas primeiro, só a primeira mostrada):
+
+\begin{lstlisting}[style=texto]
+{
+    "status": "sucesso",
+    "colunas": ["timestamp", "id_pesquisa", "servico", "operacao", "tentativa", "tempo_ms", "resultado",
+                "codigo_http", "timeout", "detalhe", "estado_circuito", "disponivel"],
+    "linhas": [
+        {
+            "timestamp": "2026-12-11T14:35:47.177",
+            "id_pesquisa": "53965b12",
+            "servico": "MagaluTechSim",
+            "operacao": "consultar",
+            "tentativa": "3",
+            "tempo_ms": "1.22",
+            "resultado": "indisponivel",
+            "codigo_http": "503",
+            "timeout": "False",
+            "detalhe": "MagaluTechSim: serviço indisponível (simulação)",
+            "estado_circuito": "fechado",
+            "disponivel": "False"
+        }
+    ],
+    "total": 6
+}
+\end{lstlisting}
+
+Os valores de \cod{linhas} são os do CSV, portanto todos texto. \cod{total} é o número de linhas do arquivo, não o das devolvidas.
+
+\section{Formato da resposta consolidada}
+
+Resposta de \cod{POST /\allowbreak{}api/\allowbreak{}consultar} nos modos \cod{sequencial} e \cod{concorrente}. Em \cod{comparar}, o corpo traz \cod{sequencial} e \cod{concorrente} (cada um neste formato) e \cod{speedup = tempo sequencial /\allowbreak{} tempo concorrente}.
+
+\Needspace*{8\baselineskip}
+\legendaquadro{Campos da resposta consolidada}\label{qua:resposta}\nopagebreak
+{\small
+\begin{xltabular}{\textwidth}{|L{4.4cm}|L{2.4cm}|Y|}
+  \hline
+  \textbf{Campo} & \textbf{Tipo} & \textbf{Descrição} \\ \hline
+  \endfirsthead
+  \multicolumn{3}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{Campo} & \textbf{Tipo} & \textbf{Descrição} \\ \hline
+  \endhead
+  \fontevazia{3}\\
+  \endfoot
+  \fontelinha{3}{\textofonteautores}\\
+  \endlastfoot
+  \cod{status} & texto & \cod{sucesso} se houver pelo menos uma oferta; senão \cod{nao\_encontrado}. \\ \hline
+  \cod{id\_pesquisa} & texto & Identificador de 8 caracteres; liga a linha de \cod{log\_pesquisas.csv} às de \cod{log\_eventos.csv}. \\ \hline
+  \cod{produto\_pesquisado} & texto & O termo, sem espaços nas pontas. \\ \hline
+  \cod{modo\_execucao} & texto & \cod{sequencial} ou \cod{concorrente}. \\ \hline
+  \cod{criterio\_ordenacao} & texto & \cod{preco} ou \cod{custo\_beneficio}. \\ \hline
+  \cod{tempo\_total\_ms} & número & Tempo da pesquisa no backend (soma das lojas no sequencial, o máximo no concorrente). \\ \hline
+  \cod{tempos\_lojas\_ms} & objeto & Loja $\rightarrow$ tempo gasto com ela, inclusive tentativas e esperas do retry. \\ \hline
+  \cod{total\_lojas\_consultadas} & inteiro & Número de lojas cadastradas (4). \\ \hline
+  \cod{total\_lojas\_responderam} & inteiro & Lojas com oferta mais lojas que responderam ``não encontrado''. \\ \hline
+  \cod{total\_ofertas} & inteiro & Lojas com oferta. \\ \hline
+  \cod{resultado\_parcial} & booleano & \cod{true} se pelo menos uma e menos que todas as lojas falharam (0 < falhas < lojas consultadas). Com todas fora, é \cod{false} e o \cod{status} é \cod{nao\_encontrado}. \\ \hline
+  \cod{lojas\_indisponiveis} & lista de texto & Lojas com falha, inclusive as de \cod{circuito\_aberto}. \\ \hline
+  \cod{menor\_preco} & oferta ou \cod{null} & A oferta de menor \cod{preco\_total}. \\ \hline
+  \cod{melhor\_custo\_beneficio} & oferta ou \cod{null} & A oferta de maior \cod{score\_custo\_beneficio}. \\ \hline
+  \cod{ofertas\_ordenadas} & lista de ofertas & Ordenada por \cod{preco\_total} crescente (\cod{preco}) ou por score decrescente (\cod{custo\_beneficio}). \\ \hline
+  \cod{lojas\_sem\_produto} & lista de texto & Lojas que responderam 404 \cod{nao\_encontrado}. \\ \hline
+  \cod{ocorrencias\_ou\_falhas} & lista de falhas & Uma entrada por loja com falha. \\ \hline
+  \cod{estado\_circuitos} & objeto & Loja $\rightarrow$ estado do circuit breaker (\cod{fechado}, \cod{aberto} ou \cod{meio\_aberto}) ao fim da pesquisa. \\ \hline
+\end{xltabular}}
+
+\textbf{Oferta} (itens de \cod{ofertas\_ordenadas}, \cod{menor\_preco}, \cod{melhor\_custo\_beneficio}):
+
+\Needspace*{8\baselineskip}
+\legendaquadro{Campos de uma oferta}\label{qua:oferta}\nopagebreak
+{\small
+\begin{xltabular}{\textwidth}{|L{4.4cm}|L{2.4cm}|Y|}
+  \hline
+  \textbf{Campo} & \textbf{Tipo} & \textbf{Descrição} \\ \hline
+  \endfirsthead
+  \multicolumn{3}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{Campo} & \textbf{Tipo} & \textbf{Descrição} \\ \hline
+  \endhead
+  \fontevazia{3}\\
+  \endfoot
+  \fontelinha{3}{\textofonteautores}\\
+  \endlastfoot
+  \cod{fonte} & texto & Nome da loja. \\ \hline
+  \cod{produto}, \cod{specs} & texto & Nome e especificações do item. \\ \hline
+  \cod{preco}, \cod{frete} & número & Em reais. \\ \hline
+  \cod{preco\_total} & número & \cod{preco + frete}, com 2 casas. \\ \hline
+  \cod{avaliacao} & número & Nota de 0 a 5. \\ \hline
+  \cod{garantia\_meses} & inteiro & Garantia em meses. \\ \hline
+  \cod{status} & texto & Sempre \cod{sucesso}. \\ \hline
+  \cod{tempo\_loja\_ms} & número & Tempo total gasto com a loja nesta pesquisa. \\ \hline
+  \cod{tentativas} & inteiro & Tentativas de comunicação feitas (1 a 3). \\ \hline
+  \cod{estado\_circuito} & texto & Estado do circuito da loja depois da chamada. \\ \hline
+  \cod{score\_custo\_beneficio} & número & \cod{avaliacao\textsuperscript{2} $\times$ (\allowbreak{}1 + 0,\allowbreak{}01 $\times$ garantia\_meses) /\allowbreak{} preco\_total $\times$ 1000}, com 4 casas; maior é melhor. \\ \hline
+\end{xltabular}}
+
+\textbf{Falha} (itens de \cod{ocorrencias\_ou\_falhas}):
+
+\begin{fixo}
+  \legendaquadro{Campos de uma falha}\label{qua:falha}
+  \small
+  \begin{tabularx}{\textwidth}{|L{4.4cm}|L{2.4cm}|Y|}
+    \hline
+    \textbf{Campo} & \textbf{Tipo} & \textbf{Descrição} \\ \hline
+    \cod{fonte} & texto & Nome da loja. \\ \hline
+    \cod{status} & texto & \cod{timeout}, \cod{erro\_comunicacao}, \cod{indisponivel}, \cod{circuito\_aberto} ou \cod{erro\_requisicao} (a loja devolveu 4xx inesperado). \\ \hline
+    \cod{detalhe} & texto & Motivo legível. \\ \hline
+    \cod{tempo\_loja\_ms} & número & Tempo gasto com a loja (0,32~ms com o circuito aberto). \\ \hline
+    \cod{tentativas} & inteiro & Tentativas feitas; \textbf{0} quando o circuito está aberto e a loja nem foi chamada, e também quando um defeito inesperado do agregador interrompe a consulta àquela loja. \\ \hline
+    \cod{estado\_circuito} & texto & Estado do circuito da loja depois da chamada. Na falha que abre o circuito já aparece \cod{aberto}. \\ \hline
+  \end{tabularx}
+  \fonteautores
+\end{fixo}
+
+\section{Registros CSV}
+
+Os dois arquivos ficam em \cod{backend/\allowbreak{}resultados/\allowbreak{}} (\cod{--log-pesquisas} e \cod{--log-eventos} mudam o caminho, \cod{--sem-log} desliga). O cabeçalho é fixo e as linhas são gravadas com um \cod{threading.\allowbreak{}Lock}. Um arquivo antigo com outro cabeçalho (por exemplo, o log do Trabalho 1) é preservado como \cod{<nome>\_anterior.csv}.
+
+\textbf{\cod{log\_pesquisas.csv} (\cod{CAMPOS\_PESQUISAS}): uma linha por pesquisa}
+
+\Needspace*{8\baselineskip}
+\legendaquadro{Colunas de \cod{log\_pesquisas.csv}}\label{qua:log-pesquisas}\nopagebreak
+{\small
+\begin{xltabular}{\textwidth}{|L{6.0cm}|Y|}
+  \hline
+  \textbf{Coluna} & \textbf{Significado} \\ \hline
+  \endfirsthead
+  \multicolumn{2}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{Coluna} & \textbf{Significado} \\ \hline
+  \endhead
+  \fontevazia{2}\\
+  \endfoot
+  \fontelinha{2}{\textofonteautores}\\
+  \endlastfoot
+  \cod{timestamp} & Data e hora (ISO 8601, milissegundos) do fim da pesquisa. \\ \hline
+  \cod{id\_pesquisa} & Identificador da pesquisa; o mesmo de \cod{log\_eventos.csv} e da resposta. \\ \hline
+  \cod{cliente} & \cod{ip:\allowbreak{}porta} de quem chamou o backend. \\ \hline
+  \cod{operacao} & \cod{consultar}. \\ \hline
+  \cod{produto}, \cod{modo}, \cod{criterio} & Parâmetros da pesquisa. \\ \hline
+  \cod{atraso\_ms} & \cod{atraso\_ms} pedido; vazio se não informado. \\ \hline
+  \cod{tempo\_total\_ms} & Tempo total da pesquisa. \\ \hline
+  \cod{tempos\_lojas\_ms} & Tempo de cada loja no formato \cod{Loja=\allowbreak{}ms;Loja=\allowbreak{}ms}. \\ \hline
+  \cod{lojas\_consultadas}, \cod{lojas\_responderam}, \cod{lojas\_falharam} & Contagens (as que responderam incluem ``não encontrado''). \\ \hline
+  \cod{resultado\_parcial} & \cod{True} ou \cod{False}. \\ \hline
+  \cod{clientes\_simultaneos} & Pesquisas em andamento no agregador quando esta começou, incluindo ela. \\ \hline
+  \cod{status} & \cod{sucesso} ou \cod{nao\_encontrado}. \\ \hline
+\end{xltabular}}
+
+\textbf{\cod{log\_eventos.csv} (\cod{CAMPOS\_EVENTOS}): uma linha por tentativa e uma por mudança do circuito}
+
+\Needspace*{8\baselineskip}
+\legendaquadro{Colunas de \cod{log\_eventos.csv}}\label{qua:log-eventos}\nopagebreak
+{\small
+\begin{xltabular}{\textwidth}{|L{3.4cm}|Y|}
+  \hline
+  \textbf{Coluna} & \textbf{Significado} \\ \hline
+  \endfirsthead
+  \multicolumn{2}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{Coluna} & \textbf{Significado} \\ \hline
+  \endhead
+  \fontevazia{2}\\
+  \endfoot
+  \fontelinha{2}{\textofonteautores}\\
+  \endlastfoot
+  \cod{timestamp} & Data e hora da tentativa ou da mudança de estado. \\ \hline
+  \cod{id\_pesquisa} & Pesquisa que originou a tentativa; \textbf{vazio} nas mudanças de circuito. \\ \hline
+  \cod{servico} & Loja consultada. \\ \hline
+  \cod{operacao} & \cod{consultar}, \cod{listar\_produtos} ou \cod{circuit\_breaker} (mudança de estado). \\ \hline
+  \cod{tentativa} & Número da tentativa (1 a 3); \textbf{0} quando o circuito aberto impediu a chamada; vazio nas mudanças de circuito. \\ \hline
+  \cod{tempo\_ms} & Duração da tentativa (vazio nas mudanças de circuito). \\ \hline
+  \cod{resultado} & \cod{sucesso}, \cod{nao\_encontrado}, \cod{timeout}, \cod{erro\_comunicacao}, \cod{indisponivel}, \cod{circuito\_aberto}, \cod{erro\_requisicao} ou, nas mudanças, \cod{circuito\_aberto}, \cod{circuito\_meio\_aberto} e \cod{circuito\_fechado}. \\ \hline
+  \cod{codigo\_http} & Código HTTP recebido; vazio se não houve resposta. \\ \hline
+  \cod{timeout} & \cod{True} se a tentativa estourou o prazo. \\ \hline
+  \cod{detalhe} & Motivo; nas mudanças, \cod{anterior -> novo: motivo}. \\ \hline
+  \cod{estado\_circuito} & Estado do circuito \textbf{no momento do registro} (a tentativa que abre o circuito é registrada antes da mudança, e por isso ainda mostra \cod{fechado}); nas mudanças, o estado novo. \\ \hline
+  \cod{disponivel} & \cod{True} se a loja respondeu (inclusive ``não encontrado''); \cod{False} em falha de disponibilidade, circuito aberto, ou mudança para um estado diferente de \cod{fechado}. \\ \hline
+\end{xltabular}}
+
+\chapter{Mecanismos de recuperação}
+
+Esta seção descreve os mecanismos de tolerância a falhas do backend (seções 6 e 7 do enunciado): timeout, detecção de indisponibilidade, retry, circuit breaker, resultados parciais, registro de falhas e simulação. Para cada um: o que é, onde está no código, os parâmetros com a justificativa e como demonstrar. Os formatos de resposta e dos CSV estão na seção 5; os requisitos, na seção 2 (RF06 a RF13, RNF02, RNF04 e RNF05).
+
+Todos os parâmetros ficam em \cod{backend/\allowbreak{}config.py}:
+
+\begin{fixo}
+  \legendaquadro{Parâmetros de tolerância a falhas (\cod{backend/config.py})}\label{qua:parametros}
+  \small
+  \begin{tabularx}{\textwidth}{|L{5.6cm}|L{2.4cm}|Y|}
+    \hline
+    \textbf{Constante} & \textbf{Valor} & \textbf{Uso} \\ \hline
+    \cod{TIMEOUT\_LOJA} & 2,5~s & Prazo de \textbf{cada tentativa} do backend a uma loja. \\ \hline
+    \cod{TIMEOUT\_CLIENTE} & 40~s & Prazo do cliente (terminal e teste de carga) para o backend. \\ \hline
+    \cod{RETRY\_TENTATIVAS} & 3 & Tentativas por loja (1 original + 2 repetições). \\ \hline
+    \cod{RETRY\_INTERVALO\_S}, \cod{RETRY\_FATOR} & 0,1~s, 2,0 & Esperas de 100~ms e 200~ms. \\ \hline
+    \cod{CB\_LIMITE\_FALHAS} & 3 & Pesquisas seguidas com falha que abrem o circuito. \\ \hline
+    \cod{CB\_TEMPO\_ABERTO\_S} & 10~s & Tempo com o circuito aberto antes da sonda. \\ \hline
+  \end{tabularx}
+  \fonteautores
+\end{fixo}
+
+Os mesmos valores podem ser mudados na linha de comando (\cod{--timeout-loja}, \cod{--tentativas}, \cod{--cb-limite}, \cod{--cb-tempo-aberto}) e são devolvidos por \cod{GET /\allowbreak{}api/\allowbreak{}saude}.
+
+O caminho de uma chamada a uma loja, implementado em \cod{ClienteLoja.\allowbreak{}chamar} (\cod{agregador.py}), é:
+
+\begin{lstlisting}[style=texto, basicstyle=\ttfamily\scriptsize]
+circuit breaker permite? --não--> falha "circuito_aberto" (loja não é chamada)
+        | sim
+        v
+tentativa (timeout de 2,5 s) --falha transitória--> espera --> nova tentativa (até 3)
+        |                                      cada tentativa é registrada em log_eventos.csv
+        v
+resultado final --> circuit breaker (sucesso ou falha) --> resposta da loja
+\end{lstlisting}
+
+\section{Timeout (enunciado 6.1)}
+
+\textbf{O que é.} O backend nunca espera indefinidamente por uma loja \cite{nygard2018}: cada tentativa tem um prazo, e estourá-lo vira a falha \cod{timeout} daquela loja, sem derrubar a pesquisa.
+
+\textbf{Como foi implementado.} \cod{requisitar\_json(\allowbreak{}metodo, url, corpo, timeout=\allowbreak{}TIMEOUT\_LOJA)} em \cod{cliente\_http.py} chama \cod{urllib.\allowbreak{}request} \cite{python-urllib} com o prazo. O \cod{urllib} aplica o prazo ao \cod{socket}: vale para a conexão e para \textbf{cada leitura}, e não para o tempo total da resposta. \cod{TimeoutError} (ou \cod{URLError} cujo motivo é \cod{TimeoutError}) vira \cod{ErroTimeout}, com \cod{status} \cod{timeout}. A resposta da loja volta no mesmo formato das demais falhas: \cod{\{\textquotedbl{}fonte\textquotedbl{}, \textquotedbl{}status\textquotedbl{}: \textquotedbl{}timeout\textquotedbl{}, \textquotedbl{}detalhe\textquotedbl{}: \textquotedbl{}sem resposta em 2.5 s\textquotedbl{}, ...\}}.
+
+\textbf{Parâmetros e justificativa.}
+
+\begin{itemize}
+  \item \textbf{2,5~s por tentativa.} A latência normal de uma loja é 150~ms e a maior latência medida no Trabalho 1 foi 500~ms. 2,5~s é mais de 15 vezes o valor normal e, ao mesmo tempo, mantém uma pesquisa concorrente abaixo de 3~s com uma loja travada (RNF04, CA07): as outras três respondem em \textasciitilde{}150~ms e a pesquisa espera só pela loja lenta.
+  \item \textbf{Timeout não é repetido.} Uma loja lenta não falhou de forma momentânea; repetir multiplicaria a espera (3 $\times$ 2,5~s) sem aumentar a chance de resposta.
+  \item \textbf{O prazo é por operação de socket.} Como o \cod{urllib} aplica os 2,5~s à conexão e a cada leitura, e não à resposta inteira, 2,5~s não é um teto rígido: uma loja que respondesse um pedaço a cada 2~s passaria do prazo sem estourá-lo. A simulação não faz isso (ela dorme antes de responder), então ali o prazo vale como o tempo total da tentativa.
+  \item \textbf{Custo de uma loja travada: $\approx$~2,5~s.} Timeout não é repetido (acima), logo uma loja travada ocupa uma única tentativa. No modo concorrente a pesquisa dura $\approx$~2,5~s; no sequencial, 2,5~s mais o tempo das outras lojas.
+  \item \textbf{Pior caso por loja (teórico): 7,8~s.} Vale só se as três tentativas falharem de forma transitória (conexão recusada ou encerrada, 503) perto do prazo, cada uma gastando quase os 2,5~s: 3 $\times$ 2,5 + 0,1 + 0,2 = 7,8~s. É um limite de projeto, e a simulação não o produz: o 503 e a conexão recusada voltam em milissegundos, e a lentidão vira timeout, que não é repetido.
+  \item \textbf{\cod{TIMEOUT\_CLIENTE} = 40~s (\cod{config.py}).} O prazo do cliente deve cobrir uma requisição no pior caso. No modo \cod{comparar} do cliente de terminal (\cod{cliente.py}), uma única requisição faz o backend rodar a pesquisa sequencial e depois a concorrente (\cod{Backend.\allowbreak{}consultar}). No limite teórico, isso soma 4 $\times$ 7,8 = 31,2~s (sequencial) + 7,8~s (concorrente, a loja mais lenta) = \textbf{39,0~s}, só 1,0~s abaixo dos 40~s: a margem é apertada, e esse caso extremo não é testado. Com o que a simulação produz, a margem é folgada: mesmo com as quatro lojas travadas (timeout sem repetição), o \cod{comparar} leva 4 $\times$ 2,5 + 2,5 = 12,5~s, e com uma só loja travada cerca de 3~s (sequencial) mais 2,5~s (concorrente). Se alguém aumentar \cod{--timeout-loja} ou \cod{--tentativas} sem rever \cod{TIMEOUT\_CLIENTE}, o \cod{comparar} é o primeiro a estourar o prazo do cliente. É uma limitação assumida: 40~s foi escolhido para cobrir o pior caso de uma requisição simples (31,2~s), e o \cod{comparar} no limite teórico só cabe por 1~s.
+  \item O servidor também protege a si mesmo: quem conecta e não envia a requisição tem a conexão fechada, sem resposta, depois de \cod{TIMEOUT\_OCIOSO\_SERVIDOR} (5~s).
+\end{itemize}
+
+\textbf{Como demonstrar.} Ligar o modo \cod{atraso} na loja com valor acima do prazo (\cod{PUT /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}MagaluTechSim/\allowbreak{}simulacao} com \cod{\{\textquotedbl{}modo\textquotedbl{}:\allowbreak{}\textquotedbl{}atraso\textquotedbl{},\allowbreak{}\textquotedbl{}atraso\_ms\textquotedbl{}:\allowbreak{}4000\}}) e pesquisar: a loja aparece com \cod{timeout} e \cod{tentativas} 1, e a pesquisa concorrente termina em cerca de 2,6~s com as outras três ofertas (Exp.~3, cenário d, e CA07; o Exp.~2a varre o atraso de uma loja em torno do prazo).
+
+\section{Indisponibilidade de serviços (enunciado 6.2)}
+
+\textbf{O que é.} Identificar que uma loja não está disponível, \textbf{por quê}, e decidir o que fazer. A classificação acontece em dois níveis: \cod{cliente\_http.py} traduz as falhas de transporte em exceções, e \cod{ClienteLoja.\_tentar} (\cod{agregador.py}) traduz o código HTTP e valida o corpo.
+
+\Needspace*{8\baselineskip}
+\legendaquadro{Classificação das falhas de uma loja}\label{qua:classificacao}\nopagebreak
+{\footnotesize
+\begin{xltabular}{\textwidth}{|L{3.3cm}|Y|L{2.4cm}|L{1.4cm}|L{1.9cm}|}
+  \hline
+  \textbf{Situação} & \textbf{Detecção} & \textbf{\cod{status}} & \textbf{Repete?} & \textbf{Conta para o circuito?} \\ \hline
+  \endfirsthead
+  \multicolumn{5}{l}{\itshape (continuação)}\\
+  \hline
+  \textbf{Situação} & \textbf{Detecção} & \textbf{\cod{status}} & \textbf{Repete?} & \textbf{Conta para o circuito?} \\ \hline
+  \endhead
+  \fontevazia{5}\\
+  \endfoot
+  \fontelinha{5}{\textofonteautores}\\
+  \endlastfoot
+  Processo parado (porta fechada) & \cod{ConnectionRefusedError} $\rightarrow$ \cod{ErroConexao} (que cobre também outros \cod{OSError}, como conexão reiniciada) & \cod{erro\_comunicacao} & sim & sim \\ \hline
+  Loja cai durante a consulta & conexão encerrada sem resposta (\cod{RemoteDisconnected}) $\rightarrow$ \cod{ErroConexao} & \cod{erro\_comunicacao} & sim & sim \\ \hline
+  Loja lenta ou travada & \cod{TimeoutError} $\rightarrow$ \cod{ErroTimeout} & \cod{timeout} & \textbf{não} & sim \\ \hline
+  HTTP 503 (indisponível, simulação) & código 503 & \cod{indisponivel} & sim & sim \\ \hline
+  Resposta 200 malformada: JSON inválido, corpo cortado no meio de um 200, \cod{status} diferente de \cod{sucesso}, campo da oferta faltando ou de tipo errado & \cod{RespostaInvalida} / \cod{validar\_resposta\_loja} $\rightarrow$ \cod{MensagemInvalida} & \cod{erro\_comunicacao} & não & sim \\ \hline
+  Defeito inesperado do agregador com uma loja & exceção em \cod{consultar\_todas} & \cod{erro\_comunicacao} (só daquela loja; \cod{tentativas} 0, como no circuito aberto) & não & sim \\ \hline
+  HTTP 404 \cod{nao\_encontrado} & código 404 com \cod{status} correspondente & \cod{nao\_encontrado} & não & \textbf{não} (a loja está viva) \\ \hline
+  Outro 4xx & código 400--499 & \cod{erro\_requisicao} & não & \textbf{não} \\ \hline
+  Outro 5xx (ex.: 500) & código $\geq$ 500 & \cod{erro\_comunicacao} & não & sim \\ \hline
+  Circuito aberto & \cod{CircuitBreaker.\allowbreak{}permitir(\allowbreak{})} devolve \cod{None} & \cod{circuito\_aberto} & --- (nem é chamada) & --- \\ \hline
+\end{xltabular}}
+
+A regra para repetir é objetiva: só vale a pena tentar de novo o que pode ser momentâneo (conexão recusada, encerrada ou reiniciada, 503). Um corpo cortado num 200 vira resposta inválida e não é repetido. Uma resposta 4xx ou inválida daria o mesmo resultado na repetição, e um timeout já custou o prazo inteiro. O 503 também é repetido porque a falha intermitente simulada é exatamente isso. Um defeito inesperado do agregador com uma loja vira \cod{erro\_comunicacao} só daquela loja: o \cod{Agregador.\allowbreak{}consultar\_todas} captura a exceção de cada thread, e a pesquisa segue com as demais lojas (CA17).
+
+\textbf{Como demonstrar.} \cod{POST /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}MagaluTechSim/\allowbreak{}derrubar} (processo parado), \cod{PUT .../\allowbreak{}simulacao} com \cod{indisponivel} (503) ou \cod{atraso} acima de 2,5~s (timeout); em cada caso o \cod{status} e o \cod{detalhe} aparecem em \cod{ocorrencias\_ou\_falhas} (Exp.~3, cenários a a d).
+
+\section{Retry (enunciado 6.3)}
+
+\textbf{O que é.} Repetir automaticamente uma chamada que falhou de forma transitória, com espera crescente, e desistir depois de um número limitado de tentativas.
+
+\textbf{Como foi implementado.} \cod{PoliticaRetry.\allowbreak{}executar(\allowbreak{}tentar, eh\_transitoria)} em \cod{resiliencia.py}. \cod{tentar(\allowbreak{}n)} faz a tentativa \cod{n} e devolve o resultado; se ele for transitório e ainda restarem tentativas, a política espera \cod{intervalo\_s $\times$ fator\textasciicircum{}(\allowbreak{}n-1)} e repete. Devolve o último resultado e o número de tentativas feitas, que sai na resposta como \cod{tentativas}. Em \cod{ClienteLoja.\allowbreak{}chamar}, \cod{tentar} grava cada tentativa em \cod{log\_eventos.csv} (\cod{tentativa}, \cod{tempo\_ms}, \cod{codigo\_http}, \cod{resultado}).
+
+\textbf{Parâmetros e justificativa.}
+
+\begin{itemize}
+  \item \textbf{3 tentativas}: uma repetição cobre o soluço mais comum, e a segunda dá chance a uma recuperação rápida; mais que isso só aumentaria a espera pelo usuário.
+  \item \textbf{Esperas de 100~ms e 200~ms} (backoff $\times$ 2): curtas perto dos 150~ms de uma consulta normal, para não dobrar o tempo de pesquisa por um soluço, e crescentes para não martelar uma loja que está se recuperando.
+  \item \textbf{Só falhas transitórias} (seção 6.2). O retry só é seguro porque as chamadas às lojas são \cod{GET}, idempotentes; as chamadas que alteram estado (simulação, controle) não são repetidas.
+  \item \textbf{Só nas pesquisas.} A listagem do catálogo (\cod{GET /\allowbreak{}api/\allowbreak{}produtos}, que a interface chama a cada carga da página) faz uma tentativa por loja, sem retry (\cod{ClienteLoja.\allowbreak{}chamar\_sem\_disjuntor}). Assim, recarregar a página não gasta as falhas de uma loja intermitente antes da pesquisa.
+\end{itemize}
+
+\textbf{Como demonstrar (cenário intermitente, Exp.~3).} Ligar \cod{\{\textquotedbl{}modo\textquotedbl{}:\allowbreak{}\textquotedbl{}intermitente\textquotedbl{},\allowbreak{}\textquotedbl{}falhas\textquotedbl{}:\allowbreak{}2\}} na MagaluTechSim e pesquisar \cod{ssd}: as duas primeiras tentativas recebem 503 e a terceira, 200. Resultado real capturado:
+
+\begin{lstlisting}[style=texto]
+{
+    "fonte": "MagaluTechSim",
+    "produto": "SSD SanDisk Plus 1TB NVMe M.2",
+    "preco_total": 369.9,
+    "tempo_loja_ms": 469.45,
+    "tentativas": 3,
+    "estado_circuito": "fechado"
+}
+\end{lstlisting}
+
+A pesquisa saiu completa (\cod{resultado\_parcial} falso, 4 ofertas). Os 469~ms são os 150~ms da consulta que deu certo, as esperas de 100 e 200~ms e o custo das duas tentativas recusadas. Em \cod{log\_eventos.csv} aparecem três linhas da MagaluTechSim para o mesmo \cod{id\_pesquisa}: tentativas 1 e 2 com \cod{resultado} \cod{indisponivel} e \cod{codigo\_http} 503, e a 3 com \cod{sucesso} (CA09). Se a loja continuar indisponível, as 3 tentativas falham e o resultado é \cod{indisponivel} com \cod{tentativas} 3 (CA08).
+
+\section{Circuit breaker (enunciado 6.4)}
+
+\textbf{O que é.} Um disjuntor por loja que, depois de falhas seguidas, para de chamá-la por um tempo \cite{nygard2018,fowler2014}. Isso poupa o tempo do usuário (a pesquisa não espera as tentativas e esperas de uma loja que se sabe fora) e dá folga à loja para se recuperar. Os estados (\cod{fechado}, \cod{aberto}, \cod{meio\_aberto}) e as transições estão na seção 4.3, com o diagrama e a tabela de comportamento.
+
+\textbf{Como foi implementado.} \cod{CircuitBreaker} em \cod{resiliencia.py}: uma instância por loja (criada em \cod{Agregador.\_\_init\_\_}), \textbf{thread-safe} com um \cod{threading.\allowbreak{}Lock}, porque várias pesquisas usam a mesma loja ao mesmo tempo. A API é \cod{permitir(\allowbreak{})}, \cod{registrar\_sucesso(\allowbreak{}ficha)}, \cod{registrar\_falha(\allowbreak{}ficha)}, a propriedade \cod{estado} e \cod{resumo(\allowbreak{})}.
+
+\begin{itemize}
+  \item \textbf{O que conta.} O disjuntor é alimentado \textbf{depois do retry}: uma pesquisa em que a loja falhou nas 3 tentativas é \textbf{uma} falha. \cod{timeout}, \cod{erro\_comunicacao} e \cod{indisponivel} contam como falha; uma resposta da loja, mesmo \cod{nao\_encontrado} ou 4xx, conta como sucesso (prova de que a loja está viva) e zera o contador. Nesses casos a loja está no ar e respondeu corretamente; o que houve foi um pedido sem resultado, e não um defeito do serviço. Contá-las como falha abriria o circuito de lojas saudáveis só porque o usuário pesquisou um produto que elas não têm. Com limite 3, um soluço isolado não abre o circuito (e o retry já absorve a maioria deles antes que o disjuntor os veja).
+  \item \textbf{Só as pesquisas alimentam o circuito; a listagem faz uma tentativa e não conta.} \cod{GET /\allowbreak{}api/\allowbreak{}produtos} é chamado a cada carga da interface: se contasse, dois recarregamentos com a loja fora deixariam 2 falhas acumuladas e a primeira pesquisa já abriria o circuito. Com o circuito fechado, a listagem faz uma tentativa e não registra o resultado no disjuntor; fora do fechado, não chama a loja (a falha aparece como \cod{circuito\_aberto}). Ela consulta só a propriedade \cod{estado} e \textbf{nunca chama \cod{permitir(\allowbreak{})}}: tomar a ficha da sonda do meio-aberto sem devolver o resultado deixaria o circuito preso no meio-aberto.
+  \item \textbf{Ficha por época.} \cod{permitir(\allowbreak{})} devolve uma \cod{Ficha} com a \textit{época} do disjuntor, um contador que sobe a cada mudança de estado. O resultado da chamada volta com a ficha, e \cod{registrar\_sucesso}/\cod{registrar\_falha} \textbf{ignoram} (devolvem \cod{False}) uma ficha de época anterior. Sem isso, uma pesquisa lenta, liberada com o circuito fechado, poderia terminar depois que ele abriu e fechá-lo por engano com um sucesso atrasado; ou uma falha atrasada poderia reabrir um circuito que acabou de se recuperar.
+  \item \textbf{A sonda nunca fica presa.} Em \cod{ClienteLoja.\allowbreak{}chamar}, a execução do retry está num \cod{try/\allowbreak{}except}: se um defeito inesperado interromper a chamada, o \cod{except} registra a falha no circuito (\cod{registrar\_falha(\allowbreak{}ficha)}) e relança a exceção. Sem isso, uma exceção durante a sonda deixaria \cod{sonda\_em\_curso} ligado e o circuito travado no meio-aberto para sempre, bloqueando a loja mesmo depois de ela se recuperar.
+  \item \textbf{Registro.} O disjuntor recebe o callback \cod{ao\_mudar}, que \cod{Agregador.\_circuito\_mudou} usa para gravar cada mudança de estado em \cod{log\_eventos.csv} (\cod{operacao} = \cod{circuit\_breaker}, \cod{resultado} = \cod{circuito\_<estado>}). O callback roda dentro do lock do disjuntor e por isso só registra, sem consultá-lo.
+  \item \textbf{Aberto vencido.} A propriedade \cod{estado} mostra \cod{meio\_aberto} assim que os 10~s passam, mesmo antes de alguém consultar a loja; \cod{resumo(\allowbreak{})} traz \cod{reabre\_em\_s} enquanto o circuito está aberto.
+\end{itemize}
+
+\textbf{Parâmetros e justificativa.} 3 falhas seguidas é um equilíbrio: como o disjuntor só vê falhas que sobreviveram ao retry, já 2 ignoraria um soluço isolado, mas reagiria a oscilações curtas; valores maiores demoram a proteger o usuário (cada pesquisa com a loja fora custa as 3 tentativas e as esperas). Com 3, o circuito abre na terceira pesquisa ruim, depois de tolerar duas. 10~s são curtos para a demonstração e longos em relação ao timeout de 2,5~s: dão tempo de ver o circuito aberto na tela e de mostrar que as pesquisas ficaram rápidas.
+
+\textbf{Como demonstrar.} O Exp.~4 abre o circuito deixando a MagaluTechSim em \cod{atraso} acima do timeout (falhas \cod{timeout}, 3 delas seguidas) e depois a restaura. O exemplo abaixo é outro: foi capturado à mão, com a MagaluTechSim em \cod{indisponivel} (503) e quatro pesquisas seguidas, e não é saída do Exp.~4 (falha da loja em cada pesquisa):
+
+\begin{fixo}
+  \legendatabela{Falha da MagaluTechSim em quatro pesquisas seguidas (captura manual, simulação \cod{indisponivel})}\label{tab:cb-manual}
+  \small
+  \begin{tabular}{@{}clcrl@{}}
+    \toprule
+    \textbf{Pesquisa} & \textbf{\cod{status}} & \textbf{\cod{tentativas}} & \textbf{\cod{tempo\_loja\_ms}} & \textbf{\cod{estado\_circuito}} \\
+    \midrule
+    1 & \cod{indisponivel} & 3 & 312,24 & \cod{fechado} \\
+    2 & \cod{indisponivel} & 3 & 311,19 & \cod{fechado} \\
+    3 & \cod{indisponivel} & 3 & 314,56 & \cod{aberto} \\
+    4 & \cod{circuito\_aberto} & 0 & 0,32 & \cod{aberto} \\
+    \bottomrule
+  \end{tabular}
+  \fonteautores
+\end{fixo}
+
+\cod{GET /\allowbreak{}api/\allowbreak{}lojas} mostrou, durante o bloqueio, \cod{\textquotedbl{}circuito\textquotedbl{}: \{\textquotedbl{}estado\textquotedbl{}: \textquotedbl{}aberto\textquotedbl{}, \textquotedbl{}falhas\_consecutivas\textquotedbl{}: 3, \textquotedbl{}reabre\_em\_s\textquotedbl{}: 9.8\}}. Voltando a loja ao \cod{normal} e esperando 10~s, a pesquisa seguinte fez a sonda, teve resposta e fechou o circuito (CA10). As mudanças de estado ficaram assim em \cod{log\_eventos.csv}:
+
+\begin{lstlisting}[style=texto]
+timestamp,id_pesquisa,servico,operacao,...,resultado,...,detalhe,estado_circuito,disponivel
+14:35:55.530,,MagaluTechSim,circuit_breaker,...,circuito_aberto,...,fechado -> aberto: 3 falhas consecutivas,aberto,False
+14:36:06.323,,MagaluTechSim,circuit_breaker,...,circuito_meio_aberto,...,aberto -> meio_aberto: 10 s aberto: liberando uma sonda,meio_aberto,False
+14:36:06.482,,MagaluTechSim,circuit_breaker,...,circuito_fechado,...,meio_aberto -> fechado: a loja respondeu,fechado,True
+\end{lstlisting}
+
+Uma observação sobre a tabela e o log: a falha que abre o circuito (pesquisa 3) aparece com \cod{estado\_circuito: aberto} na resposta, que é lida depois de registrada, e com \cod{fechado} na linha de evento da tentativa em \cod{log\_eventos.csv}, que guarda o estado no momento do registro. Se a sonda falhasse, o circuito voltaria a \cod{aberto} com o motivo \cod{a sonda falhou} e os 10~s recomeçariam (CA11).
+
+\section{Resultados parciais (enunciado 6.5)}
+
+\textbf{O que é.} Quando parte das lojas falha, o usuário recebe o que as demais encontraram, e a resposta diz claramente o que faltou.
+
+\textbf{Como foi implementado.} Em \cod{Agregador.\allowbreak{}executar\_busca}, as respostas das lojas são separadas em ofertas (\cod{sucesso}), lojas sem o produto (\cod{nao\_encontrado}) e falhas (qualquer outro \cod{status}):
+
+\begin{itemize}
+  \item \cod{lojas\_indisponiveis}: nomes das lojas com falha, \textbf{inclusive} as de \cod{circuito\_aberto};
+  \item \cod{resultado\_parcial = 0 < falhas < lojas consultadas}: verdadeiro quando pelo menos uma loja falhou e pelo menos uma respondeu (inclusive ``não encontrado'');
+  \item \cod{ocorrencias\_ou\_falhas}: o detalhe de cada falha (\cod{status}, \cod{detalhe}, \cod{tentativas}, \cod{estado\_circuito}, \cod{tempo\_loja\_ms});
+  \item \cod{menor\_preco}, \cod{melhor\_custo\_beneficio} e \cod{ofertas\_ordenadas} usam só as ofertas que chegaram.
+\end{itemize}
+
+O \cod{status} da pesquisa é \cod{sucesso} com pelo menos uma oferta. Vira \cod{nao\_encontrado} (HTTP 200) quando nenhuma loja tem oferta: seja porque nenhuma tem o produto, seja porque todas falharam. No segundo caso \cod{resultado\_parcial} é falso (não há resultado a completar) e \cod{ocorrencias\_ou\_falhas} explica o motivo.
+
+\textbf{O que o usuário vê.} A interface mostra o alerta ``Resultado parcial: N/4 lojas responderam'' com a lista de lojas sem resposta e, por loja, o motivo, o número de tentativas e o estado do circuito (\cod{AlertasConsulta}, em \cod{componentes.tsx}). O cliente de terminal imprime \cod{[PARCIAL] Resultado com 3/\allowbreak{}4 lojas; sem resposta de: ...} e uma linha \cod{[ALERTA]} por falha, com \cod{status}, tentativas e estado do circuito (\cod{cliente.\allowbreak{}exibir\_relatorio}).
+
+\textbf{Como demonstrar.} Exemplo completo na seção 5.6: com a MagaluTechSim indisponível, a pesquisa por ``rtx 4060'' voltou com \cod{resultado\_parcial} verdadeiro, \cod{lojas\_indisponiveis} com \cod{MagaluTechSim}, 3 ofertas e o menor preço da PichauSim (R\$~1.864,00), em 314~ms (CA05, RNF05).
+
+\section{Registro de falhas (enunciado 6.6)}
+
+\textbf{O que é.} Um registro persistente dos tempos de resposta e das falhas de cada serviço, que permite auditar o que aconteceu depois do teste.
+
+\textbf{Como foi implementado.} \cod{RegistroCSV} (\cod{registro.py}) grava em dois arquivos de \cod{backend/\allowbreak{}resultados/\allowbreak{}}, com um \cod{threading.\allowbreak{}Lock} por arquivo e o cabeçalho fixo:
+
+\begin{itemize}
+  \item \cod{log\_pesquisas.csv} (\cod{CAMPOS\_PESQUISAS}): uma linha por pesquisa, com tempo total, tempo de cada loja, contagens e \cod{resultado\_parcial};
+  \item \cod{log\_eventos.csv} (\cod{CAMPOS\_EVENTOS}): uma linha por \textbf{tentativa} de falar com uma loja e uma por \textbf{mudança de estado} do circuito. O \cod{id\_pesquisa} liga os dois arquivos.
+\end{itemize}
+
+Uma falha de gravação (disco cheio, por exemplo) é registrada no log do processo e nunca derruba a pesquisa. As colunas, os caminhos e a opção \cod{--sem-log} estão na seção 5.8.
+
+\begin{fixo}
+  \legendaquadro{Itens do registro exigidos pelo enunciado}\label{qua:itens-registro}
+  \small
+  \begin{tabularx}{\textwidth}{|L{5.0cm}|Y|}
+    \hline
+    \textbf{Item exigido pelo enunciado} & \textbf{Onde está no registro} \\ \hline
+    Serviço consultado & \cod{servico} \\ \hline
+    Data e horário & \cod{timestamp} (ISO 8601, com milissegundos) \\ \hline
+    Tempo de resposta & \cod{tempo\_ms} (por tentativa); \cod{tempo\_total\_ms} e \cod{tempos\_lojas\_ms} em \cod{log\_pesquisas.csv} \\ \hline
+    Ocorrência de timeout & \cod{timeout} (\cod{True}/\cod{False}) e \cod{resultado} = \cod{timeout} \\ \hline
+    Erro de comunicação & \cod{resultado} (\cod{erro\_comunicacao}, \cod{indisponivel}, \cod{circuito\_aberto}...), \cod{codigo\_http} e \cod{detalhe} \\ \hline
+    Tentativas de recuperação & \cod{tentativa} (1 a 3; 0 se o circuito impediu a chamada) \\ \hline
+    Estado de disponibilidade & \cod{disponivel} e \cod{estado\_circuito} \\ \hline
+  \end{tabularx}
+  \fonteautores
+\end{fixo}
+
+\textbf{Onde ver.} Na aba \textbf{Registro de falhas} da interface (circuitos de cada loja e eventos mais recentes) e por \cod{GET /\allowbreak{}api/\allowbreak{}eventos?limite=\allowbreak{}N} e \cod{GET /\allowbreak{}api/\allowbreak{}log?limite=\allowbreak{}N}, que devolvem as N linhas mais recentes. Os arquivos também podem ser abertos diretamente.
+
+\section{Simulação de falhas (enunciado 7)}
+
+\textbf{O que é.} Reproduzir, de forma controlada e durante os testes, as falhas que os mecanismos acima tratam (RF08, RF12).
+
+\textbf{Os 4 modos} (\cod{simulacao.py}, classe \cod{SimuladorFalhas}, uma por loja e thread-safe). O efeito e os campos de cada modo estão na seção 5.5; aqui, o que cada um exercita:
+
+\begin{fixo}
+  \legendaquadro{Modos de simulação e o que cada um exercita}\label{qua:modos-simulacao}
+  \small
+  \begin{tabularx}{\textwidth}{|L{5.0cm}|Y|}
+    \hline
+    \textbf{Modo} & \textbf{O que exercita} \\ \hline
+    \cod{normal} (a recuperação) & Fechamento do circuito. \\ \hline
+    \cod{atraso} (\cod{atraso\_ms}) & Timeout (se \cod{atraso\_ms} somado à latência passar de 2,5~s). \\ \hline
+    \cod{indisponivel} & Retry esgotado, indisponibilidade, abertura do circuito. \\ \hline
+    \cod{intermitente} (\cod{falhas}) & Retry bem-sucedido (2 falhas) ou retry esgotado (3 ou mais). \\ \hline
+  \end{tabularx}
+  \fonteautores
+\end{fixo}
+
+\textbf{Os 3 meios de ativação}, todos chegando ao \cod{PUT /\allowbreak{}api/\allowbreak{}simulacao} da própria loja:
+
+\begin{enumerate}
+  \item \textbf{Interface}: aba Lojas e falhas, com botões e campos por loja; chama \cod{PUT /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}simulacao} no backend, que repassa à loja (\cod{iniciar\_servicos.\allowbreak{}simular\_loja}).
+  \item \textbf{Console de \cod{iniciar\_servicos.py}}: \cod{simular <loja> normal}, \cod{simular <loja> atraso <ms>}, \cod{simular <loja> indisponivel}, \cod{simular <loja> intermitente <n>}.
+  \item \textbf{API}: \cod{PUT /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}simulacao} no backend, ou \cod{PUT /\allowbreak{}api/\allowbreak{}simulacao} direto na loja. O backend valida o corpo antes de repassar (400 se inválido) e devolve 502 se a loja não responde. A simulação funciona também com o backend em \cod{--externo}.
+\end{enumerate}
+
+\textbf{Derrubar e subir o processo.} Além da simulação, o avaliador pode parar e iniciar o processo de uma loja (\cod{POST /\allowbreak{}api/\allowbreak{}lojas/\allowbreak{}<nome>/\allowbreak{}derrubar} e \cod{.../\allowbreak{}subir}, botões da interface, comandos \cod{derrubar <loja>} e \cod{subir <loja>} do console). Isso exercita a falha real de conexão (\cod{erro\_comunicacao}) e a recuperação sem reiniciar o backend (CA05, CA15). Com o backend em \cod{--externo} ele não controla os processos e responde 409 a esses dois pedidos.
+
+\textbf{Como demonstrar o roteiro completo (manual; os Exp.~3, 4 e 6 cobrem partes dele).} (1) pesquisa normal com 4 ofertas; (2) \cod{indisponivel} na MagaluTechSim: resultado parcial com 3 ofertas e 3 tentativas; (3) mais duas pesquisas: o circuito abre e a loja passa a ser bloqueada com \cod{tentativas} 0; (4) \cod{normal} e espera de 10~s: a sonda fecha o circuito e a MagaluTechSim volta ao resultado; (5) \cod{GET /\allowbreak{}api/\allowbreak{}eventos} mostra todo o ciclo. O roteiro da apresentação, passo a passo e com os itens do enunciado, está em \cod{03\_apresentacao\_demonstracao.md}.
+
+%% ================================================================= PÓS-TEXTUAIS
+\postextual
+\bibliography{referencias}
+
+\end{document}
