@@ -8,7 +8,7 @@ Versão 2.0 — dezembro de 2026
 
 ---
 
-Este documento apresenta os seis experimentos obrigatórios da seção 9 do enunciado e a discussão pedida na seção 9.1. Os números vêm da bateria completa registrada em `backend/resultados/tabelas.md`; os dados brutos estão nos `exp*.csv` da mesma pasta e a saída do script, em `saida_experimentos.txt`. Os mecanismos avaliados (timeout, retry, circuit breaker, resultados parciais e registro de falhas) estão descritos em `04_tolerancia_falhas.md`; os requisitos e critérios citados (RF, RNF, CA), em `01_requisitos.md`; a arquitetura, em `02_modelagem.md`; e os formatos de resposta e dos registros, em `03_api_rest.md`.
+Este documento apresenta os seis experimentos obrigatórios da seção 9 do enunciado e a discussão pedida na seção 9.1. Os números vêm da bateria completa registrada em `backend/resultados/tabelas.md`; os dados brutos estão nos `exp*.csv` da mesma pasta e a saída do script, em `saida_experimentos.txt`. Os mecanismos avaliados (timeout, retry, circuit breaker, resultados parciais e registro de falhas) estão descritos em `01_documentacao_tecnica.md`, seção 6; os requisitos e critérios citados (RF, RNF, CA), na seção 2 do mesmo documento; a arquitetura, na seção 3; e os formatos de resposta e dos registros, na seção 5.
 
 ## 1. Ambiente
 
@@ -17,7 +17,7 @@ Este documento apresenta os seis experimentos obrigatórios da seção 9 do enun
 - **Rede:** tudo em `127.0.0.1`. A latência de cada loja é simulada: a loja dorme antes de responder.
 - **Reprodução:** em `backend/`, `python3 experimentos.py` e depois `.venv/bin/python graficos.py`.
 
-Parâmetros usados (`backend/config.py`; justificativa em `04_tolerancia_falhas.md`):
+Parâmetros usados (`backend/config.py`; justificativa em `01_documentacao_tecnica.md`, seção 6):
 
 | Parâmetro | Valor |
 |---|---|
@@ -322,13 +322,13 @@ Tempo médio de uma pesquisa em cada situação (valores das tabelas acima):
 
 ### 4.2 Análise das situações de falha
 
-Em nenhum experimento uma falha da MagaluTechSim derrubou o backend, atrasou a resposta das outras lojas ou impediu a pesquisa de terminar: nos cenários a a d do Exp. 3 todas as pesquisas voltaram com as 3 ofertas restantes, `resultado_parcial` verdadeiro e o motivo da falha (`erro_comunicacao`, `indisponivel`, `timeout`); com o circuito aberto, o motivo foi `circuito_aberto`. O backend distingue a causa de cada falha e decide com base nela (`04_tolerancia_falhas.md`, seção 2): conexão recusada, conexão encerrada e 503 são repetidos; timeout não. Toda tentativa ficou registrada no `log_eventos`, inclusive as que falharam numa pesquisa que acabou completa (cenário e), o que permite auditar o que aconteceu mesmo quando o usuário não percebeu a falha.
+Em nenhum experimento uma falha da MagaluTechSim derrubou o backend, atrasou a resposta das outras lojas ou impediu a pesquisa de terminar: nos cenários a a d do Exp. 3 todas as pesquisas voltaram com as 3 ofertas restantes, `resultado_parcial` verdadeiro e o motivo da falha (`erro_comunicacao`, `indisponivel`, `timeout`); com o circuito aberto, o motivo foi `circuito_aberto`. O backend distingue a causa de cada falha e decide com base nela (`01_documentacao_tecnica.md`, seção 6.2): conexão recusada, conexão encerrada e 503 são repetidos; timeout não. Toda tentativa ficou registrada no `log_eventos`, inclusive as que falharam numa pesquisa que acabou completa (cenário e), o que permite auditar o que aconteceu mesmo quando o usuário não percebeu a falha.
 
 ### 4.3 Mecanismos de recuperação e seus custos
 
 - **Timeout × espera.** O timeout garante que nenhuma pesquisa fica presa por uma loja (RNF04), mas cada pesquisa com a loja lenta paga o prazo inteiro: 2.503,1 ms no concorrente (Exp. 3 d). Um prazo menor reduziria esse custo, mas cortaria respostas válidas de lojas apenas lentas: no Exp. 2a, a loja com 2.000 ms de atraso extra ainda respondeu em 2.160,78 ms e trouxe a sua oferta. O prazo de 2,5 s é um compromisso entre esperar respostas lentas e não segurar o usuário.
 - **Retry × carga extra.** O retry transformou a falha intermitente em resultado completo (Exp. 3 e), mas custa tempo (as esperas de 100 e 200 ms) e carga: quando a loja continua fora, cada pesquisa faz 3 chamadas em vez de 1 (cenários a, b e c). Por isso ele vale só para falhas transitórias. **O timeout não é repetido** porque repetir uma loja lenta multiplicaria a espera (3 × 2,5 s mais as esperas, em vez de 2,5 s) com pouca chance de resposta, e ainda mandaria mais requisições a uma loja que já está sobrecarregada.
-- **Tempo aberto do circuito × rapidez da recuperação.** O circuit breaker corta o custo das falhas repetidas: no Exp. 4, de 2.503,72 ms para 158,33 ms por pesquisa, com 15 timeouts evitados enquanto a loja estava lenta. O preço é a demora em perceber a volta da loja: no Exp. 6 o processo já estava de pé e só voltou a ser consultado 8,81 s depois, e no Exp. 4 quinze pesquisas ficaram sem a loja já restaurada. Um tempo aberto menor recuperaria mais rápido, mas liberaria mais sondas contra uma loja ainda fora, e cada sonda que falha numa loja lenta custa um timeout inteiro à pesquisa que a leva (2.504,28 ms no Exp. 4). Um tempo maior protege mais e recupera mais devagar. Os 10 s foram escolhidos curtos o bastante para a demonstração e longos em relação ao timeout de 2,5 s (`04_tolerancia_falhas.md`, seção 4).
+- **Tempo aberto do circuito × rapidez da recuperação.** O circuit breaker corta o custo das falhas repetidas: no Exp. 4, de 2.503,72 ms para 158,33 ms por pesquisa, com 15 timeouts evitados enquanto a loja estava lenta. O preço é a demora em perceber a volta da loja: no Exp. 6 o processo já estava de pé e só voltou a ser consultado 8,81 s depois, e no Exp. 4 quinze pesquisas ficaram sem a loja já restaurada. Um tempo aberto menor recuperaria mais rápido, mas liberaria mais sondas contra uma loja ainda fora, e cada sonda que falha numa loja lenta custa um timeout inteiro à pesquisa que a leva (2.504,28 ms no Exp. 4). Um tempo maior protege mais e recupera mais devagar. Os 10 s foram escolhidos curtos o bastante para a demonstração e longos em relação ao timeout de 2,5 s (`01_documentacao_tecnica.md`, seção 6.4).
 - **Os mecanismos em conjunto.** O circuit breaker vê o resultado **depois** do retry: uma pesquisa em que a loja falhou nas 3 tentativas conta como uma falha. Assim um soluço isolado é absorvido pelo retry e não chega a abrir o circuito, e o circuito só abre quando a falha se repete em pesquisas seguidas.
 
 ### 4.4 Threads e GIL
@@ -338,7 +338,7 @@ O trabalho do backend é quase todo espera de E/S: abrir a conexão, esperar a r
 ### 4.5 Limitações
 
 - **Rede local.** Tudo rodou em `127.0.0.1`, sem perda de pacotes, variação de latência (jitter) ou partição de rede. A latência das lojas é um `sleep`, e não um atraso real de rede.
-- **Lojas simuladas.** Os catálogos são pequenos e estáticos, e as falhas são provocadas de forma controlada (simulação ou encerramento do processo). Falhas reais podem ser parciais ou mais sutis, como uma loja que responde devagar aos poucos: o prazo do `urllib` vale para cada operação de socket, e não para a resposta inteira (`04_tolerancia_falhas.md`, seção 1).
+- **Lojas simuladas.** Os catálogos são pequenos e estáticos, e as falhas são provocadas de forma controlada (simulação ou encerramento do processo). Falhas reais podem ser parciais ou mais sutis, como uma loja que responde devagar aos poucos: o prazo do `urllib` vale para cada operação de socket, e não para a resposta inteira (`01_documentacao_tecnica.md`, seção 6.1).
 - **Uma só máquina.** Clientes, backend e lojas dividem as mesmas 10 CPUs; no Exp. 5 os clientes disputam a CPU com o sistema medido.
 - **Poucas execuções nos experimentos de linha do tempo.** Os Exps. 4 e 6 são uma execução cada. Valores como os 8,81 s do Exp. 6 dependem do instante em que o processo voltou e do intervalo entre pesquisas; outra execução daria um valor diferente, sempre limitado pelo tempo aberto de 10 s mais um intervalo entre pesquisas.
 - **Estado em memória.** O estado dos circuitos fica na memória do backend; se ele fosse reiniciado, os circuitos recomeçariam fechados.

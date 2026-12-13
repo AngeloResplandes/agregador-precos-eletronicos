@@ -18,7 +18,7 @@ const OPCOES_SIMULACAO: { valor: ModoSimulacao; rotulo: string }[] = [
 
 const VALOR_PADRAO: Record<ModoSimulacao, number> = { normal: 0, atraso: 3000, indisponivel: 0, intermitente: 2 }
 
-/** Como o backend detecta cada falha e o que faz em seguida (docs/trabalho2/04_tolerancia_falhas.md). */
+/** Como o backend detecta cada falha e o que faz em seguida (docs/trabalho2/01_documentacao_tecnica.md, seção 6.2). */
 function linhasDeteccao(saude: Saude | null) {
   const timeout = saude ? formatarNumero(saude.timeout_loja_s, 1) : '2,5'
   const tentativas = saude?.retry.tentativas ?? 3

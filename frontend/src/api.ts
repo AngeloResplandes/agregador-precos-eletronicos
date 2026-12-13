@@ -1,4 +1,4 @@
-// Tipos que espelham as respostas do backend (docs/trabalho2/03_api_rest.md) e as chamadas à sua
+// Tipos que espelham as respostas do backend (docs/trabalho2/01_documentacao_tecnica.md, seção 5) e as chamadas à sua
 // API REST (backend/backend.py). Erros viram ErroApi com mensagem amigável.
 
 export type Modo = 'sequencial' | 'concorrente'

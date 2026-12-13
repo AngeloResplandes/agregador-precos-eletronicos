@@ -6,7 +6,7 @@ Módulo: backend.py (Servidor da aplicação: API REST do frontend e integraçã
 Recebe as requisições do frontend e do cliente de terminal, consulta as 4 lojas REST pelo
 agregador (timeout, retry, circuit breaker), consolida e devolve JSON. Para a demonstração,
 também derruba e sobe lojas, liga falhas simuladas, expõe os registros e serve a interface
-compilada (frontend/dist). API completa em docs/trabalho2/03_api_rest.md.
+compilada (frontend/dist). API completa em docs/trabalho2/01_documentacao_tecnica.md, seção 5.
 
 Uso:
     python backend.py                   # sobe as 4 lojas e o backend (porta 8080); Ctrl+C encerra tudo

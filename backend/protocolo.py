@@ -3,7 +3,7 @@
 """
 Módulo: protocolo.py (Constantes e validação do protocolo de aplicação REST/JSON)
 
-Regras (detalhadas em docs/trabalho2/03_api_rest.md):
+Regras (detalhadas em docs/trabalho2/01_documentacao_tecnica.md, seção 5):
   * Toda mensagem é um objeto JSON em UTF-8 no corpo de uma requisição ou resposta HTTP.
   * Toda resposta tem o campo "status"; os erros têm a forma {"status", "detalhe"}.
 """

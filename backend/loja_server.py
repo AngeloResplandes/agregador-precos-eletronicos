@@ -5,7 +5,7 @@ Módulo: loja_server.py (Serviço independente de loja: API REST/JSON)
 
 Cada loja é um processo independente, na sua própria porta, que responde consultas
 sobre o seu catálogo (dados/lojas/<NomeDaLoja>.json) e permite ligar e desligar
-falhas simuladas (seção 7 do enunciado do T2). Rotas em docs/trabalho2/03_api_rest.md.
+falhas simuladas (seção 7 do enunciado do T2). Rotas em docs/trabalho2/01_documentacao_tecnica.md, seção 5.3.
 
 Uso:
     python loja_server.py <NomeDaLoja> <Porta> [LatenciaMS] [--host H]   (ex.: KabumSim 9001 150)

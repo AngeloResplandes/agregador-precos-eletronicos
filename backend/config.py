@@ -29,7 +29,7 @@ LOJAS = [
 ]
 
 # Timeouts (segundos)
-TIMEOUT_LOJA = 2.5  # backend -> loja, POR TENTATIVA (conexão + resposta); justificativa em docs/trabalho2/04
+TIMEOUT_LOJA = 2.5  # backend -> loja, POR TENTATIVA (conexão + resposta); ver docs/trabalho2/01_documentacao_tecnica.md, 6.1
 TIMEOUT_CLIENTE = 40.0  # cliente -> backend; cobre 4 lojas em sequência no pior caso do retry
 TIMEOUT_OCIOSO_SERVIDOR = 5.0  # tempo máximo esperando a requisição de quem conectou
 TIMEOUT_PING = 0.5  # verificação de saúde (status das lojas na interface)

@@ -15,7 +15,7 @@ cliente.py ─HTTP─►  circuit breaker)     ├────► TerabyteSim   
                                          └────► MagaluTechSim :9004
 ```
 
-Arquitetura detalhada, casos de uso e sequência em `docs/trabalho2/02_modelagem.md`.
+Arquitetura detalhada em `docs/trabalho2/01_documentacao_tecnica.md`, seção 3 (casos de uso, sequência e circuit breaker na seção 4).
 
 O projeto tem duas partes: **`backend/`** (Python, só biblioteca padrão) e **`frontend/`** (Vite + React + TypeScript).
 
@@ -97,7 +97,7 @@ Os modos são `normal`, `atraso` (campo `atraso_ms`), `indisponivel` e `intermit
 cd backend && python3 -m unittest discover -s tests -v > /tmp/testes.txt 2>&1; tail -n 5 /tmp/testes.txt
 ```
 
-São 176 testes. O `tests/test_sistema.py` sobe processos reais nas portas 8080 e 9001 a 9004 e é pulado se alguma estiver ocupada. Na interface, `npm run build` confere os tipos TypeScript e `npx oxlint src` aponta problemas de código (3 avisos conhecidos). Plano de verificação e matriz com o enunciado em `docs/trabalho2/06_verificacao.md`.
+São 176 testes. O `tests/test_sistema.py` sobe processos reais nas portas 8080 e 9001 a 9004 e é pulado se alguma estiver ocupada. Na interface, `npm run build` confere os tipos TypeScript e `npx oxlint src` aponta problemas de código (3 avisos conhecidos). Verificação e matriz com o enunciado em `docs/trabalho2/apoio/verificacao.md`.
 
 ### Experimentos e gráficos
 
@@ -124,17 +124,19 @@ python3 experimentos.py
 
 ### Documentos do Trabalho 2 (`docs/trabalho2/`)
 
-Cada documento tem a versão `.md` e a `.docx` (gerada por `docs/gerar_docx.py`).
+Os três entregáveis da seção 11 do enunciado (itens 3 a 5), cada um com a versão `.md` e a `.docx` (gerada por `docs/gerar_docx.py`):
 
-- `00_plano_implementacao.md`: plano de implementação.
-- `01_requisitos.md`: problema, escopo, atores, RF01–RF14, RNF01–RNF09, casos de uso, critérios de aceitação CA01–CA20 e rastreabilidade.
-- `02_modelagem.md`: casos de uso, arquitetura, sequência e circuit breaker.
-- `03_api_rest.md`: endpoints das lojas e do backend, formatos de mensagem e CSVs.
-- `04_tolerancia_falhas.md`: timeout, retry, circuit breaker, resultados parciais, registro e simulação, com os parâmetros e as justificativas.
-- `05_relatorio_experimental.md`: os 6 experimentos, tabelas, gráficos e discussão.
-- `06_verificacao.md`: matriz enunciado × projeto, roteiro da demonstração, execução da verificação e pendências.
+- `01_documentacao_tecnica.md`: introdução, requisitos (RF01–RF14, RNF01–RNF09, casos de uso, critérios de aceitação CA01–CA20, rastreabilidade), arquitetura, modelagem (casos de uso, sequência, circuit breaker), protocolos de comunicação (APIs REST das lojas e do backend, formatos de mensagem, CSVs) e mecanismos de recuperação (timeout, retry, circuit breaker, resultados parciais, registro e simulação, com parâmetros e justificativas).
+- `02_relatorio_experimental.md`: os 6 experimentos, tabelas, gráficos e discussão.
+- `03_apresentacao_demonstracao.md`: estrutura dos slides, preparação, roteiro da demonstração (itens 5 a 13 da seção 12), plano B pelo terminal e o que fazer se algo der errado.
 
-Para regerar os `.docx` (a partir de `docs/`): `../backend/.venv/bin/python gerar_docx.py trabalho2/01_requisitos.md ...`.
+Material de apoio em `apoio/`: `00_plano_implementacao.md` (plano de implementação) e `verificacao.md` (matriz enunciado × projeto, execução da verificação e pendências).
+
+Para regerar os `.docx` (a partir de `docs/`):
+
+```bash
+../backend/.venv/bin/python gerar_docx.py trabalho2/01_documentacao_tecnica.md trabalho2/02_relatorio_experimental.md trabalho2/03_apresentacao_demonstracao.md trabalho2/apoio/verificacao.md
+```
 
 ### Estrutura
 
