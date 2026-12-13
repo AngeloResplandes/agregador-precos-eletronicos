@@ -18,17 +18,17 @@ Duração sugerida pelo grupo (não é uma exigência do enunciado): cerca de **
 
 ## 2. Estrutura da apresentação (slides)
 
-Os slides são o deck do T2 no Claude Design (link no README), exportado para `.pptx` e PDF. A ordem dos blocos e a divisão entre os integrantes abaixo são uma sugestão do grupo, pensada para que cada um fale tanto nos slides quanto na demonstração; podem ser trocadas no ensaio.
+Os slides são o deck do T2 no Claude Design (https://claude.ai/artifact/LRzbHDLYEqdz6CcNuP3cc3, link também no README), com 21 slides, exportável para `.pptx` e PDF. As notas de cada slide trazem o integrante sugerido e o tempo. A ordem dos blocos e a divisão entre os integrantes abaixo são uma sugestão do grupo, pensada para que cada um fale tanto nos slides quanto na demonstração; podem ser trocadas no ensaio.
 
-| Bloco | Conteúdo | Quem (sugestão) | Tempo |
-|---|---|---|---|
-| 1. Problema e objetivo | Do T1 (TCP, terminal) ao T2 (aplicação Web com REST/JSON); as quatro situações de falha a tratar (lentidão, indisponibilidade, falhas repetidas, recuperação); objetivo e escopo (`01_documentacao_tecnica.md`, seção 1). | Ângelo | 1:30 |
-| 2. Arquitetura e REST | As três camadas (interface Web e clientes, backend na porta 8080, 4 lojas nas portas 9001 a 9004); por que REST/JSON (alternativa A); as rotas principais (`POST /api/consultar`, `GET /api/produtos?nome=` nas lojas, `PUT /api/lojas/<nome>/simulacao`); a resposta consolidada com `resultado_parcial` e `ocorrencias_ou_falhas` (seções 3 e 5). | José Miguel | 2:00 |
-| 3. Requisitos | RF01 a RF14 e RNF01 a RNF09, os sete casos de uso e o diagrama UML; critérios de aceitação ligados a testes (seções 2 e 4.1). | Youri | 1:30 |
-| 4. Tolerância a falhas | Timeout de 2,5 s por tentativa, sem repetição; retry de até 3 tentativas (esperas de 100 e 200 ms) só para conexão recusada ou encerrada e HTTP 503; circuit breaker por loja (3 falhas, 10 s aberto, uma sonda no meio-aberto); resultados parciais; registro em `log_eventos.csv` e `log_pesquisas.csv` (seção 6). | Michelangelo | 2:00 |
-| 5. Experimentos e resultados | Os seis experimentos e os números de `backend/resultados/tabelas.md` (bateria de 11/12/2026), resumidos logo abaixo. | Mateus Leitão | 2:00 |
-| 6. Conclusões | O que a tolerância a falhas custa e o que ela garante; limitações (rede local, estado dos circuitos em memória, sem sonda ativa) (`02_relatorio_experimental.md`, seções 4.5 e 5). | Ângelo | 1:00 |
-| 7. Demonstração | Os passos 5 a 13 da seção 4, divididos entre os cinco integrantes. | todos | ~8:15 |
+| Bloco | Slides | Conteúdo | Quem (sugestão) | Tempo |
+|---|---|---|---|---|
+| 1. Problema e objetivo | 1–3 | Do T1 (TCP, terminal) ao T2 (aplicação Web com REST/JSON); as quatro situações de falha a tratar (lentidão, indisponibilidade, falhas repetidas, recuperação); objetivo e escopo (`01_documentacao_tecnica.md`, seção 1). | Ângelo | 1:30 |
+| 2. Arquitetura e REST | 4–7 | As três camadas (interface Web e clientes, backend na porta 8080, 4 lojas nas portas 9001 a 9004); por que REST/JSON (alternativa A); as rotas principais (`POST /api/consultar`, `GET /api/produtos?nome=` nas lojas, `PUT /api/lojas/<nome>/simulacao`); a resposta consolidada com `resultado_parcial` e `ocorrencias_ou_falhas` (seções 3 e 5). | José Miguel | 2:00 |
+| 3. Requisitos | 8–9 | RF01 a RF14 e RNF01 a RNF09, os sete casos de uso e o diagrama UML; critérios de aceitação ligados a testes (seções 2 e 4.1). | Youri | 1:30 |
+| 4. Tolerância a falhas | 10–14 | Timeout de 2,5 s por tentativa, sem repetição; retry de até 3 tentativas (esperas de 100 e 200 ms) só para conexão recusada ou encerrada e HTTP 503; circuit breaker por loja (3 falhas, 10 s aberto, uma sonda no meio-aberto); resultados parciais; registro em `log_eventos.csv` e `log_pesquisas.csv` (seção 6). | Michelangelo | 2:00 |
+| 5. Experimentos e resultados | 15–19 | Os seis experimentos e os números de `backend/resultados/tabelas.md` (bateria de 11/12/2026), resumidos logo abaixo. | Mateus Leitão | 2:00 |
+| 6. Conclusões | 20 | O que a tolerância a falhas custa e o que ela garante; limitações (rede local, estado dos circuitos em memória, sem sonda ativa) (`02_relatorio_experimental.md`, seções 4.5 e 5). | Ângelo | 1:00 |
+| 7. Demonstração | 21 | Os passos 5 a 13 da seção 4, divididos entre os cinco integrantes. | todos | ~8:15 |
 
 Números para o bloco 5 (todos de `backend/resultados/tabelas.md`):
 

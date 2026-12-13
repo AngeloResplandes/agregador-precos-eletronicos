@@ -129,6 +129,7 @@ Os três entregáveis da seção 11 do enunciado (itens 3 a 5), cada um com a ve
 - `01_documentacao_tecnica.md`: introdução, requisitos (RF01–RF14, RNF01–RNF09, casos de uso, critérios de aceitação CA01–CA20, rastreabilidade), arquitetura, modelagem (casos de uso, sequência, circuit breaker), protocolos de comunicação (APIs REST das lojas e do backend, formatos de mensagem, CSVs) e mecanismos de recuperação (timeout, retry, circuit breaker, resultados parciais, registro e simulação, com parâmetros e justificativas).
 - `02_relatorio_experimental.md`: os 6 experimentos, tabelas, gráficos e discussão.
 - `03_apresentacao_demonstracao.md`: estrutura dos slides, preparação, roteiro da demonstração (itens 5 a 13 da seção 12), plano B pelo terminal e o que fazer se algo der errado.
+- Slides: deck do T2 no Claude Design (https://claude.ai/artifact/LRzbHDLYEqdz6CcNuP3cc3), 21 slides com a fala sugerida de cada integrante nas notas; exporta para `.pptx` e PDF.
 
 Material de apoio em `apoio/`: `00_plano_implementacao.md` (plano de implementação) e `verificacao.md` (matriz enunciado × projeto, execução da verificação e pendências).
 
