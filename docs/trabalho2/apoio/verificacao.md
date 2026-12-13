@@ -3,7 +3,7 @@
 **UNIVERSIDADE FEDERAL DO SUL E SUDESTE DO PARÁ (UNIFESSPA)**
 Faculdade de Sistemas de Informação (FACSI) · Disciplina: Sistemas Distribuídos
 Professor: Gleison de Oliveira Medeiros · Trabalho 2 — Tema 6
-**Grupo VI:** Youri, José Miguel, Mateus Leitão, Michelangelo e Ângelo
+**Grupo VI:** Youri, José Miguel, Michelangelo e Ângelo
 Versão 2.0 — dezembro de 2026
 
 ---

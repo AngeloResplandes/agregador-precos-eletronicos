@@ -3,7 +3,7 @@
 **UNIVERSIDADE FEDERAL DO SUL E SUDESTE DO PARÁ (UNIFESSPA)**
 Faculdade de Sistemas de Informação (FACSI) · Disciplina: Sistemas Distribuídos
 Professor: Gleison de Oliveira Medeiros · Trabalho 2 — Tema 6
-**Grupo VI:** Youri, José Miguel, Mateus Leitão, Michelangelo e Ângelo
+**Grupo VI:** Youri, José Miguel, Michelangelo e Ângelo
 Versão 2.0 — dezembro de 2026
 
 ---
@@ -14,21 +14,21 @@ Este documento é o entregável 5 da seção 11 do enunciado: a apresentação e
 
 A apresentação mostra o problema, a arquitetura, os requisitos, os mecanismos de tolerância a falhas e os resultados dos experimentos. A demonstração mostra a aplicação no ar e, de propósito, em falha. O enunciado (seção 12) pede que **todos os integrantes participem** e diz que a **demonstração prática dos mecanismos de tolerância a falhas é indispensável** para a avaliação.
 
-Duração sugerida pelo grupo (não é uma exigência do enunciado): cerca de **10 minutos de apresentação** com os slides e cerca de **10 minutos de demonstração**. O roteiro da seção 4 soma pouco mais de 8 minutos; o restante é margem para perguntas e imprevistos.
+Duração sugerida pelo grupo (não é uma exigência do enunciado): cerca de **9 minutos de apresentação** com os slides e cerca de **10 minutos de demonstração**. O roteiro da seção 4 soma pouco mais de 8 minutos; o restante é margem para perguntas e imprevistos.
 
 ## 2. Estrutura da apresentação (slides)
 
-Os slides são o deck do T2 no Claude Design (https://claude.ai/artifact/LRzbHDLYEqdz6CcNuP3cc3, link também no README), com 21 slides, exportável para `.pptx` e PDF. As notas de cada slide trazem o integrante sugerido e o tempo. A ordem dos blocos e a divisão entre os integrantes abaixo são uma sugestão do grupo, pensada para que cada um fale tanto nos slides quanto na demonstração; podem ser trocadas no ensaio.
+Os slides são o deck do T2 no Claude Design (https://claude.ai/artifact/LRzbHDLYEqdz6CcNuP3cc3, link também no README), com 13 slides, exportável para `.pptx` e PDF. As notas de cada slide trazem o integrante sugerido, o tempo e a fala da seção 2.1. A ordem dos blocos e a divisão entre os integrantes abaixo são uma sugestão do grupo, pensada para que cada um fale tanto nos slides quanto na demonstração; podem ser trocadas no ensaio.
 
 | Bloco | Slides | Conteúdo | Quem (sugestão) | Tempo |
 |---|---|---|---|---|
-| 1. Problema e objetivo | 1–3 | Do T1 (TCP, terminal) ao T2 (aplicação Web com REST/JSON); as quatro situações de falha a tratar (lentidão, indisponibilidade, falhas repetidas, recuperação); objetivo e escopo (`01_documentacao_tecnica.md`, seção 1). | Ângelo | 1:30 |
-| 2. Arquitetura e REST | 4–7 | As três camadas (interface Web e clientes, backend na porta 8080, 4 lojas nas portas 9001 a 9004); por que REST/JSON (alternativa A); as rotas principais (`POST /api/consultar`, `GET /api/produtos?nome=` nas lojas, `PUT /api/lojas/<nome>/simulacao`); a resposta consolidada com `resultado_parcial` e `ocorrencias_ou_falhas` (seções 3 e 5). | José Miguel | 2:00 |
-| 3. Requisitos | 8–9 | RF01 a RF14 e RNF01 a RNF09, os sete casos de uso e o diagrama UML; critérios de aceitação ligados a testes (seções 2 e 4.1). | Youri | 1:30 |
-| 4. Tolerância a falhas | 10–14 | Timeout de 2,5 s por tentativa, sem repetição; retry de até 3 tentativas (esperas de 100 e 200 ms) só para conexão recusada ou encerrada e HTTP 503; circuit breaker por loja (3 falhas, 10 s aberto, uma sonda no meio-aberto); resultados parciais; registro em `log_eventos.csv` e `log_pesquisas.csv` (seção 6). | Michelangelo | 2:00 |
-| 5. Experimentos e resultados | 15–19 | Os seis experimentos e os números de `backend/resultados/tabelas.md` (bateria de 11/12/2026), resumidos logo abaixo. | Mateus Leitão | 2:00 |
-| 6. Conclusões | 20 | O que a tolerância a falhas custa e o que ela garante; limitações (rede local, estado dos circuitos em memória, sem sonda ativa) (`02_relatorio_experimental.md`, seções 4.5 e 5). | Ângelo | 1:00 |
-| 7. Demonstração | 21 | Os passos 5 a 13 da seção 4, divididos entre os cinco integrantes. | todos | ~8:15 |
+| 1. Problema e objetivo | 1–2 | Do T1 (TCP, terminal) ao T2 (aplicação Web com REST/JSON); as quatro situações de falha a tratar (lentidão, indisponibilidade, falhas repetidas, recuperação); objetivo e escopo (`01_documentacao_tecnica.md`, seção 1). | Youri | 1:05 |
+| 2. Arquitetura e REST | 3–4 | As três camadas (interface Web e clientes, backend na porta 8080, 4 lojas nas portas 9001 a 9004); por que REST/JSON (alternativa A); as rotas principais (`POST /api/consultar`, `GET /api/produtos?nome=` nas lojas, `PUT /api/lojas/<nome>/simulacao`); a resposta consolidada com `resultado_parcial` e `ocorrencias_ou_falhas` (seções 3 e 5). | Youri | 1:40 |
+| 3. Requisitos | 5 | RF01 a RF14 e RNF01 a RNF09, os sete casos de uso e o diagrama UML; critérios de aceitação ligados a testes (seções 2 e 4.1). | José Miguel | 0:50 |
+| 4. Tolerância a falhas | 6–8 | Timeout de 2,5 s por tentativa, sem repetição; retry de até 3 tentativas (esperas de 100 e 200 ms) só para conexão recusada ou encerrada e HTTP 503; circuit breaker por loja (3 falhas, 10 s aberto, uma sonda no meio-aberto); resultados parciais; registro em `log_eventos.csv` e `log_pesquisas.csv` (seção 6). | José Miguel | 2:10 |
+| 5. Experimentos e resultados | 9–11 | Os seis experimentos e os números de `backend/resultados/tabelas.md` (bateria de 11/12/2026), resumidos logo abaixo. | Michelangelo | 2:05 |
+| 6. Demonstração | 12 | Os passos 5 a 13 da seção 4, divididos entre os quatro integrantes. | todos | ~8:15 |
+| 7. Conclusões | 13 | O que a tolerância a falhas custa e o que ela garante; limitações (rede local, estado dos circuitos em memória, sem sonda ativa) (`02_relatorio_experimental.md`, seções 4.5 e 5). | Ângelo | 0:50 |
 
 Números para o bloco 5 (todos de `backend/resultados/tabelas.md`):
 
@@ -39,6 +39,62 @@ Números para o bloco 5 (todos de `backend/resultados/tabelas.md`):
 - **Exp. 4 (circuit breaker):** 2.503,72 ms por pesquisa enquanto a loja dava timeout, contra 158,33 ms com o circuito aberto; 30 pesquisas não chamaram a loja. Transições fechado → aberto → meio-aberto → aberto (a sonda falhou) → meio-aberto → fechado.
 - **Exp. 5 (clientes simultâneos):** de 1 a 50 clientes, 0 falhas; com 50 clientes no concorrente, p95 de 152,67 ms e 319,25 req/s.
 - **Exp. 6 (recuperação):** a loja voltou a ser consultada 8,81 s depois de o processo subir, sem reiniciar o backend (o mesmo PID durante todo o experimento).
+
+### 2.1 Roteiro de fala dos slides
+
+A fala sugerida para cada slide, a mesma das notas do deck. Não é para ler: é o que cada um deve conseguir dizer com as próprias palavras no tempo indicado. Os 13 slides somam cerca de 9 minutos. A demonstração (slide 12) vem antes das conclusões (slide 13): assim o Ângelo só fala no fim, conduzindo o passo 13 da demonstração e fechando a apresentação.
+
+**Slide 1 · Capa** (Youri, 0:20)
+
+Boa tarde. Somos o Grupo VI, Youri, José Miguel, Michelangelo e Ângelo, e vamos apresentar o Trabalho 2, Tema 6: o Agregador de Preços de Eletrônicos, agora como uma aplicação Web distribuída e tolerante a falhas. Os cartões à direita resumem o trabalho: três lojas respondem, uma falha, e a pesquisa continua.
+
+**Slide 2 · Quatro lojas, e qualquer uma pode falhar** (Youri, 0:50)
+
+O usuário pesquisa um produto e o sistema consulta quatro lojas independentes, cada uma num processo e numa porta próprios. Num sistema distribuído essas lojas falham de três jeitos: ficam lentas, ficam indisponíveis (processo parado ou HTTP 503) ou oscilam, falhando e voltando sem aviso. O objetivo é entregar o menor preço mesmo assim, com as lojas que responderam, dizendo ao usuário quais ficaram de fora. Em relação ao Trabalho 1, trocamos os sockets TCP por REST com JSON, o terminal por uma interface Web, e acrescentamos a tolerância a falhas.
+
+**Slide 3 · Três camadas, seis processos, tudo em HTTP** (Youri, 0:50)
+
+A arquitetura tem três camadas. O navegador fala só com o backend, na porta 8080, pela rota POST /api/consultar. O backend é o único que fala com as quatro lojas, nas portas 9001 a 9004, com GET /api/produtos. No modo concorrente ele abre uma thread por loja, então a pesquisa dura o tempo da loja mais lenta, cerca de 160 ms, e não a soma. Cada chamada passa pelo circuit breaker, pelo retry e pelo timeout daquela loja. No fim o backend consolida as ofertas, aponta o menor preço total e o melhor custo-benefício e registra tudo em CSV.
+
+**Slide 4 · REST com mensagens JSON sobre HTTP** (Youri, 0:50)
+
+Escolhemos a alternativa A do enunciado: REST com JSON sobre HTTP. À esquerda estão as rotas principais: a pesquisa, a consulta a cada loja, a simulação de falhas e o estado dos circuitos. Todo erro tem o mesmo formato, status e detalhe, e os códigos HTTP têm significado; o 503, por exemplo, é a loja dizendo que está indisponível. À direita, uma resposta real com a MagaluTechSim fora: o resultado é parcial, três lojas responderam, e o menor preço continua certo, a PichauSim com R$ 1.864,00.
+
+**Slide 5 · O que o sistema precisa fazer e garantir** (José Miguel, 0:50)
+
+Os requisitos estão na documentação técnica: 14 funcionais, 9 não funcionais e 20 critérios de aceitação, cada um ligado a um teste automatizado ou a um experimento; a suíte tem 176 testes passando. O diagrama mostra os sete casos de uso. O usuário comprador pesquisa e compara preços; o avaliador simula falhas, derruba e sobe lojas e acompanha os circuitos. Pesquisar produto inclui consultar as lojas com timeout e retry, e o resultado parcial estende a pesquisa quando alguma loja falha.
+
+**Slide 6 · Três proteções por loja, nesta ordem** (José Miguel, 0:50)
+
+Cada loja passa por três proteções, nesta ordem: o circuit breaker decide se ela é chamada, o retry decide se a chamada se repete e o timeout limita cada tentativa a 2,5 segundos. O retry só repete o que tem chance de dar certo, conexão recusada e HTTP 503, no máximo três vezes, com esperas de 100 e 200 ms. Timeout não se repete, porque triplicaria a espera. Se pelo menos uma loja respondeu, a pesquisa sai como resultado parcial, e cada tentativa vira uma linha no log de eventos.
+
+**Slide 7 · Três estados por loja** (José Miguel, 0:40)
+
+O circuit breaker tem três estados por loja. Fechado é o normal. Depois de três pesquisas seguidas com falha ele abre, e a loja deixa de ser chamada: a falha é imediata, sem esperar o timeout. Dez segundos depois ele fica meio-aberto e libera uma única sonda. Se a sonda responde, o circuito fecha; se falha, abre de novo. No Exp. 4, com o circuito aberto, cada pesquisa levou 158 ms em vez de 2,5 s.
+
+**Slide 8 · Falhas reais, visíveis ao usuário** (José Miguel, 0:40)
+
+Para testar tudo isso, cada loja tem um simulador com quatro modos: normal, atraso de N milissegundos, indisponível, que responde 503, e intermitente, que falha N vezes e volta. Também dá para derrubar e subir o processo da loja. Tudo se liga pela interface, pelo console ou pela API, e a falha é real do ponto de vista do backend. À direita está o que o usuário vê: o aviso de resultado parcial e a situação de cada loja.
+
+**Slide 9 · Concorrente é 3,94× mais rápido (Exps. 1 e 2)** (Michelangelo, 0:40)
+
+Agora os experimentos. No Exp. 1, com as quatro lojas no ar e 150 ms de latência em cada uma, o modo sequencial levou 623 ms e o concorrente, 158 ms: 3,94 vezes mais rápido, perto do limite teórico de 4. No Exp. 2a pusemos atraso em uma loja: acima de cerca de 2,35 s ela estoura o timeout e a pesquisa para em 2,5 s, com três ofertas. No 2b, com as quatro lojas lentas, o ganho do concorrente ficou em 3,98 vezes.
+
+**Slide 10 · A pesquisa sempre terminou com as outras lojas (Exps. 3 e 4)** (Michelangelo, 0:45)
+
+No Exp. 3 deixamos a MagaluTechSim indisponível de várias formas, e em todos os cenários a pesquisa terminou com as outras lojas. Com o processo parado ou com 503 a pesquisa levou cerca de 310 ms, por causa das esperas do retry, 100 e 200 ms; com a loja lenta, 2,5 s, o timeout. Na falha intermitente o retry recuperou a loja e as quatro ofertas voltaram. No Exp. 4 a loja ficou lenta de forma recorrente: o circuito abriu e cada pesquisa caiu de 2.504 para 158 ms, em 30 pesquisas que nem chamaram a loja.
+
+**Slide 11 · 50 clientes sem falhas, e a loja volta sozinha (Exps. 5 e 6)** (Michelangelo, 0:40)
+
+No Exp. 5 disparamos até 50 clientes ao mesmo tempo. Não houve nenhuma falha, e a latência média subiu pouco, de 111 para 140 ms, porque o backend atende cada requisição numa thread própria. No Exp. 6 derrubamos a loja e a subimos de novo, sem reiniciar o backend: ela voltou ao resultado 8,81 s depois de subir. Não é imediato porque o circuito só libera a sonda 10 s depois de abrir.
+
+**Slide 12 · Demonstração ao vivo** (Michelangelo, 0:15)
+
+Vamos à demonstração: primeiro com tudo funcionando, depois provocando as falhas. O Youri conduz os passos 5 e 6, o José Miguel do 7 ao 9, eu do 10 ao 12, e o Ângelo fecha com o 13 e as conclusões.
+
+**Slide 13 · O que aprendemos sobre tolerância a falhas** (Ângelo, 0:50)
+
+Para concluir: a concorrência paga a espera de rede uma vez só, e uma loja com problema não derruba a pesquisa; o usuário ainda vê o motivo de cada falha. Mas todo mecanismo tem um custo: o timeout é espera, o retry é carga extra e o circuito aberto atrasa a volta de uma loja que já se recuperou. Os parâmetros que escolhemos, 2,5 s, três tentativas, três falhas e 10 s, equilibram esses custos. A principal limitação é que tudo roda numa só máquina, com lojas simuladas. A demonstração mostrou isso ao vivo: a loja caiu, a pesquisa continuou e a loja voltou sem reiniciar o backend. Obrigado; ficamos à disposição para perguntas.
 
 ## 3. Preparação antes da demonstração
 
@@ -81,8 +137,8 @@ Os números dos passos são os itens da seção 12 do enunciado. A atribuição 
 
 | Passo (item do enunciado) | Quem / tempo | Ação | O que mostrar e dizer | Resultado esperado |
 |---|---|---|---|---|
-| 9. Latência artificial | Mateus Leitão · 1:00 | Aba Lojas e falhas: na MagaluTechSim, "Simular" = "Atraso artificial", "Atraso (ms)" = 1000, "Aplicar". Voltar à aba Pesquisa e pesquisar `rtx 4060` no modo "Comparar os dois". | A latência foi simulada só em uma loja. O sequencial paga a soma; o concorrente paga só a loja lenta. O atraso ainda fica abaixo do timeout de 2,5 s, então a loja responde. | A MagaluTechSim passa a responder em ≈ 1.160 ms; sequencial ≈ 1.630 ms, concorrente ≈ 1.160 ms; o menor preço continua PichauSim. |
-| 10. Interrupção de um serviço | Mateus Leitão · 0:45 | Aba Lojas e falhas: na MagaluTechSim, "Voltar ao normal" e depois "Derrubar processo". | O processo da loja foi encerrado de verdade (porta 9004 fechada); o backend continua no ar. | O selo da loja muda para "Processo parado"; o cabeçalho mostra "3/4 lojas disponíveis". |
+| 9. Latência artificial | José Miguel · 1:00 | Aba Lojas e falhas: na MagaluTechSim, "Simular" = "Atraso artificial", "Atraso (ms)" = 1000, "Aplicar". Voltar à aba Pesquisa e pesquisar `rtx 4060` no modo "Comparar os dois". | A latência foi simulada só em uma loja. O sequencial paga a soma; o concorrente paga só a loja lenta. O atraso ainda fica abaixo do timeout de 2,5 s, então a loja responde. | A MagaluTechSim passa a responder em ≈ 1.160 ms; sequencial ≈ 1.630 ms, concorrente ≈ 1.160 ms; o menor preço continua PichauSim. |
+| 10. Interrupção de um serviço | Michelangelo · 0:45 | Aba Lojas e falhas: na MagaluTechSim, "Voltar ao normal" e depois "Derrubar processo". | O processo da loja foi encerrado de verdade (porta 9004 fechada); o backend continua no ar. | O selo da loja muda para "Processo parado"; o cabeçalho mostra "3/4 lojas disponíveis". |
 | 11. Resultados parciais | Michelangelo · 0:45 | Aba Pesquisa: modo "Concorrente", pesquisar `rtx 4060` ("Pesquisar nas lojas"). | A falha de uma loja não derruba a pesquisa: o resultado usa as outras três e diz qual loja faltou, por quê e quantas tentativas foram feitas (retry). | O alerta "Resultado parcial: 3/4 lojas responderam. A pesquisa continuou com as demais.", a MagaluTechSim com `erro_comunicacao` e 3 tentativas, e as 3 ofertas restantes (menor preço PichauSim). |
 | 12. Circuit breaker | Michelangelo · 1:30 | Aba Lojas e falhas: "Subir processo" da MagaluTechSim. Aba Pesquisa, modo "Concorrente": uma pesquisa de verificação (4/4 lojas, o que zera as falhas seguidas). De volta a Lojas e falhas, na MagaluTechSim, "Simular" = "Indisponível (503)", "Aplicar". Na aba Pesquisa, ainda no modo "Concorrente", fazer 3 pesquisas seguidas e, logo em seguida, a quarta. Só depois abrir a aba Registro de falhas. | Cada uma das 3 pesquisas falha com `indisponivel` após 3 tentativas; na terceira o circuito abre. A quarta nem chama a loja: a pesquisa fica rápida de novo. | Circuito da MagaluTechSim **aberto**, com a mudança fechado → aberto nos eventos; a quarta pesquisa mostra `circuito_aberto · não chamada` (0 tentativas) e volta ao tempo normal (≈ 160 ms). |
 | 13. Recuperação sem reiniciar o backend | Ângelo · 1:15 | Aba Lojas e falhas: na MagaluTechSim, "Voltar ao normal". Esperar cerca de 10 s (o circuito passa a meio-aberto) e pesquisar de novo. Em seguida, aba Registro de falhas. | A primeira pesquisa depois dos 10 s é a sonda: ela chama a loja, recebe resposta e fecha o circuito. Nada foi reiniciado. | A pesquisa traz as 4 ofertas; o circuito volta a **fechado** e o registro mostra aberto → meio-aberto → fechado. O backend é o mesmo processo, no mesmo terminal. |
