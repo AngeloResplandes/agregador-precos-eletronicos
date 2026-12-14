@@ -91,6 +91,43 @@ curl -X PUT http://127.0.0.1:8080/api/lojas/MagaluTechSim/simulacao -H "Content-
 
 Os modos são `normal`, `atraso` (campo `atraso_ms`), `indisponivel` e `intermitente` (campo `falhas`). O estado dos circuitos fica em `GET /api/circuitos` e os eventos, em `GET /api/eventos`.
 
+### Demonstração (seção 12 do enunciado, itens 5 a 13)
+
+**Preparação.** Com as portas 8080 e 9001 a 9004 livres, compile a interface (`cd frontend && npm run build`) e, a partir da raiz do repositório, suba o backend com as 4 lojas:
+
+```bash
+python3 backend/backend.py
+```
+
+Abra http://127.0.0.1:8080. O cabeçalho deve mostrar "Backend no ar" e "4/4 lojas disponíveis". Num segundo terminal, deixe o registro de eventos à vista:
+
+```bash
+tail -F backend/resultados/log_eventos.csv
+```
+
+Os passos seguem a ordem do enunciado, e cada um parte do estado deixado pelo anterior. Em todos, a loja usada nas falhas é a MagaluTechSim, e o produto pesquisado é `rtx 4060`.
+
+5. **Interface Web em funcionamento.** Percorra as cinco abas: Pesquisa, Lojas e falhas, Registro de falhas, Teste de carga, Experimentos e log.
+6. **Comunicação frontend ↔ backend.** Na aba Pesquisa, pesquise `rtx 4060` no modo "Concorrente", com o critério "Preço total". Abra as ferramentas do navegador (F12), aba Rede, e mostre o `POST /api/consultar` com o JSON enviado e a resposta consolidada. Resultado: 4 ofertas, menor preço PichauSim, R$ 1.864,00.
+7. **Comunicação backend ↔ serviços independentes.** Pesquise de novo e mostre, no terminal do `tail -F`, uma linha nova por loja, com `codigo_http` 200. Num terceiro terminal, consulte uma loja direto, sem passar pelo backend:
+
+   ```bash
+   curl "http://127.0.0.1:9001/api/produtos?nome=rtx%204060"
+   ```
+
+8. **Consulta com todos os serviços disponíveis.** Pesquise no modo "Comparar os dois". As 4 lojas respondem, o sequencial leva cerca de 620 ms, o concorrente cerca de 160 ms, e o speedup fica perto de 3,9×.
+9. **Latência artificial.** Na aba Lojas e falhas, na MagaluTechSim, escolha "Atraso artificial" com 1000 ms e clique em "Aplicar". Pesquise de novo em "Comparar os dois": a loja passa a responder em cerca de 1.160 ms, e o concorrente paga só essa loja, não a soma.
+10. **Interrupção de um serviço.** Na MagaluTechSim, clique em "Voltar ao normal" e depois em "Derrubar processo". O selo muda para "Processo parado", o cabeçalho mostra "3/4 lojas disponíveis" e o backend continua no ar.
+11. **Resultados parciais.** Pesquise no modo "Concorrente". Aparece o alerta "Resultado parcial: 3/4 lojas responderam", a MagaluTechSim com `erro_comunicacao` após 3 tentativas (retry) e as 3 ofertas das outras lojas.
+12. **Circuit breaker.** Clique em "Subir processo" na MagaluTechSim e faça uma pesquisa de verificação (4/4 lojas). Em seguida, escolha "Indisponível (503)" e clique em "Aplicar". No modo "Concorrente", faça 3 pesquisas seguidas: o circuito abre na terceira. Faça logo a quarta: a loja nem é chamada (`circuito_aberto`, 0 tentativas) e a pesquisa volta a ser rápida. A aba Registro de falhas mostra o circuito aberto.
+13. **Recuperação após a falha.** Na MagaluTechSim, clique em "Voltar ao normal", espere cerca de 10 s e pesquise de novo. Essa pesquisa é a sonda do meio-aberto: a loja responde, o circuito volta a fechado e as 4 ofertas reaparecem, sem reiniciar o backend. O Registro de falhas mostra aberto → meio-aberto → fechado.
+
+Cuidados:
+- **No passo 12:** use o modo "Concorrente", porque em "Comparar os dois" cada clique conta como duas pesquisas. A quarta pesquisa precisa vir antes de passarem os 10 s em que o circuito fica aberto.
+- **No passo 13:** se a pesquisa for feita antes dos 10 s, volta `circuito_aberto`. Basta esperar e repetir.
+
+Quem conduz cada passo, a fala de cada um e o plano B pelo terminal estão em `docs/trabalho2/roteiro_apresentacao.md` e em `docs/trabalho2/03_apresentacao_demonstracao.md`, seções 3 a 5.
+
 ### Testes
 
 ```bash
